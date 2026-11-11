@@ -197,3 +197,30 @@ button.danger:hover:not(:disabled) { background: #7f1616; }
 .inline-form label { flex: 1 1 180px; }
 .inline-form .full { flex-basis: 100%; }
 .spool-help p { margin: 0; line-height: 1.6; }
+
+/* Model photos and files */
+.thumb-col { width: 56px; }
+.thumb { width: 44px; height: 44px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); display: block; background: #fff; }
+.thumb.empty { background: repeating-linear-gradient(45deg, #f1ede6, #f1ede6 6px, #f7f4ef 6px, #f7f4ef 12px); }
+button.ghost.pressed, button.ghost.pressed:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+tr.files-row > td { background: #fbf8f2; padding: 1rem; }
+.files-panel { display: grid; grid-template-columns: 240px 1fr; gap: 1.25rem; align-items: start; }
+.files-preview img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--line); background: #fff; display: block; }
+.no-photo { aspect-ratio: 1; display: grid; place-items: center; border: 1px dashed #cfc8bc; border-radius: var(--radius); color: var(--ink-soft); font-size: 0.85rem; background: #fff; }
+.thumb-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; margin-top: 0.4rem; }
+.thumb-strip img { aspect-ratio: 1; }
+.files-side { display: grid; gap: 0.75rem; min-width: 0; }
+.file-list { list-style: none; margin: 0; padding: 0; }
+.file-list li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 0.6rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.tag.kind-image { background: #ece7f6; color: #4b3a7a; }
+.tag.kind-3mf { background: var(--accent-soft); color: var(--ok-ink); }
+.tag.kind-stl { background: #fbe9dc; color: #8a3a0a; }
+.drop-zone { border: 2px dashed #cfc8bc; border-radius: var(--radius); padding: 1rem; text-align: center; background: #fff; }
+.drop-zone.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop-zone p { margin: 0.15rem 0; }
+@media (max-width: 760px) {
+  .files-panel { grid-template-columns: 1fr; }
+  .file-list li { grid-template-columns: auto 1fr; }
+  .file-list li .row-buttons { grid-column: 1 / -1; justify-content: flex-start; }
+}

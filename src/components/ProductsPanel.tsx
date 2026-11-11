@@ -1,5 +1,7 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { addProduct, deleteProduct, updateProduct, type Product } from '../lib/inventory'
+import { deleteModelFiles, listModelFiles, signedUrls, type ModelFile } from '../lib/modelFiles'
+import { ModelFilesPanel } from './ModelFilesPanel'
 import { fmt } from '../lib/format'
 
 type Props = { products: Product[]; onChanged: () => Promise<void> }
@@ -7,10 +9,37 @@ type Props = { products: Product[]; onChanged: () => Promise<void> }
 /** Models you print (stored as "products"), with the grams per print from Elegoo Slicer. */
 export function ProductsPanel({ products, onChanged }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [files, setFiles] = useState<ModelFile[]>([])
+  const [urls, setUrls] = useState<Record<string, string>>({})
+  const [filesError, setFilesError] = useState<string | null>(null)
+
+  // Files load only on this tab; photos get short-lived signed links (private bucket).
+  const loadFiles = useCallback(async () => {
+    try {
+      const all = await listModelFiles()
+      setFiles(all)
+      setUrls(await signedUrls(all.filter((f) => f.kind === 'image').map((f) => f.storage_path)))
+      setFilesError(null)
+    } catch (err) {
+      setFilesError(`Couldn’t load model files: ${(err as Error).message}`)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadFiles()
+  }, [loadFiles, products])
+
+  const filesFor = (id: string) => files.filter((f) => f.product_id === id)
 
   return (
     <>
       <AddProductForm onAdded={onChanged} />
+      {filesError && (
+        <p className="note error" role="alert">
+          {filesError}
+        </p>
+      )}
       {products.length === 0 ? (
         <p className="muted">No models yet. Add the things you print and their Elegoo Slicer estimate.</p>
       ) : (
@@ -18,6 +47,9 @@ export function ProductsPanel({ products, onChanged }: Props) {
           <table>
             <thead>
               <tr>
+                <th scope="col" className="thumb-col">
+                  <span className="sr-only">Photo</span>
+                </th>
                 <th scope="col">Model</th>
                 <th scope="col" className="num">Grams per print</th>
                 <th scope="col">Notes</th>
@@ -27,21 +59,49 @@ export function ProductsPanel({ products, onChanged }: Props) {
               </tr>
             </thead>
             <tbody>
-              {products.map((p) =>
-                p.id === editingId ? (
-                  <EditProductRow
-                    key={p.id}
-                    product={p}
-                    onCancel={() => setEditingId(null)}
-                    onSaved={async () => {
-                      setEditingId(null)
-                      await onChanged()
-                    }}
-                  />
-                ) : (
-                  <ProductRow key={p.id} product={p} onEdit={() => setEditingId(p.id)} onDeleted={onChanged} />
-                ),
-              )}
+              {products.map((p) => {
+                const own = filesFor(p.id)
+                const photo = own.find((f) => f.kind === 'image')
+                const thumb = photo ? urls[photo.storage_path] : undefined
+                return (
+                  <Fragment key={p.id}>
+                    {p.id === editingId ? (
+                      <EditProductRow
+                        product={p}
+                        thumb={thumb}
+                        onCancel={() => setEditingId(null)}
+                        onSaved={async () => {
+                          setEditingId(null)
+                          await onChanged()
+                        }}
+                      />
+                    ) : (
+                      <ProductRow
+                        product={p}
+                        thumb={thumb}
+                        files={own}
+                        filesOpen={openId === p.id}
+                        onToggleFiles={() => setOpenId(openId === p.id ? null : p.id)}
+                        onEdit={() => setEditingId(p.id)}
+                        onDeleted={onChanged}
+                      />
+                    )}
+                    {openId === p.id && (
+                      <tr className="files-row">
+                        <td colSpan={5}>
+                          <ModelFilesPanel
+                            productId={p.id}
+                            productName={p.name}
+                            files={own}
+                            urls={urls}
+                            onChanged={loadFiles}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -107,12 +167,24 @@ function AddProductForm({ onAdded }: { onAdded: () => Promise<void> }) {
   )
 }
 
+function Thumb({ url, name }: { url?: string; name: string }) {
+  return url ? <img className="thumb" src={url} alt={`${name} photo`} /> : <div className="thumb empty" aria-hidden="true" />
+}
+
 function ProductRow({
   product: p,
+  thumb,
+  files,
+  filesOpen,
+  onToggleFiles,
   onEdit,
   onDeleted,
 }: {
   product: Product
+  thumb?: string
+  files: ModelFile[]
+  filesOpen: boolean
+  onToggleFiles: () => void
   onEdit: () => void
   onDeleted: () => Promise<void>
 }) {
@@ -124,6 +196,8 @@ function ProductRow({
     setBusy(true)
     setError(null)
     try {
+      // Remove the model's files from storage first; the database rows go with the model.
+      await deleteModelFiles(files)
       await deleteProduct(p.id)
       await onDeleted()
     } catch (err) {
@@ -135,13 +209,18 @@ function ProductRow({
   return (
     <>
       <tr>
+        <td className="thumb-col">
+          <Thumb url={thumb} name={p.name} />
+        </td>
         <td className="strong">{p.name}</td>
         <td className="num">{fmt(p.grams_per_unit)} g</td>
         <td className="muted">{p.notes}</td>
         <td className="actions">
           {confirming ? (
             <div className="row-buttons">
-              <span className="muted small">Delete?</span>
+              <span className="muted small">
+                Delete{files.length ? ` with ${files.length} file${files.length > 1 ? 's' : ''}` : ''}?
+              </span>
               <button type="button" className="danger" onClick={() => void remove()} disabled={busy}>
                 {busy ? 'Deleting…' : 'Delete'}
               </button>
@@ -151,6 +230,15 @@ function ProductRow({
             </div>
           ) : (
             <div className="row-buttons">
+              <button
+                type="button"
+                className={`ghost ${filesOpen ? 'pressed' : ''}`}
+                onClick={onToggleFiles}
+                aria-expanded={filesOpen}
+                aria-label={`Files for ${p.name}`}
+              >
+                Files{files.length ? ` (${files.length})` : ''}
+              </button>
               <button type="button" className="ghost" onClick={onEdit} aria-label={`Edit ${p.name}`}>
                 Edit
               </button>
@@ -163,7 +251,7 @@ function ProductRow({
       </tr>
       {error && (
         <tr>
-          <td colSpan={4}>
+          <td colSpan={5}>
             <p className="note error" role="alert">
               {error}
             </p>
@@ -176,10 +264,12 @@ function ProductRow({
 
 function EditProductRow({
   product: p,
+  thumb,
   onCancel,
   onSaved,
 }: {
   product: Product
+  thumb?: string
   onCancel: () => void
   onSaved: () => Promise<void>
 }) {
@@ -213,6 +303,9 @@ function EditProductRow({
   return (
     <>
       <tr className="editing" onKeyDown={onKeyDown}>
+        <td className="thumb-col">
+          <Thumb url={thumb} name={p.name} />
+        </td>
         <td>
           <form id={formId} onSubmit={save} />
           <input form={formId} aria-label="Model name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
@@ -246,7 +339,7 @@ function EditProductRow({
       </tr>
       {error && (
         <tr className="editing">
-          <td colSpan={4}>
+          <td colSpan={5}>
             <p className="note error" role="alert">
               {error}
             </p>
