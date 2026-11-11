@@ -1,24 +1,59 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { AddSpoolForm } from './AddSpoolForm'
 import { ReserveForm } from './ReserveForm'
 import { SpoolTable } from './SpoolTable'
 import { ReservationList } from './ReservationList'
-import { listReservations, listStock, type Reservation, type SpoolStock } from '../lib/inventory'
+import { RecentPrints } from './RecentPrints'
+import { ProductsPanel } from './ProductsPanel'
+import {
+  listProducts,
+  listRecentPrints,
+  listReservations,
+  listStock,
+  type PrintLog,
+  type Product,
+  type Reservation,
+  type SpoolStock,
+} from '../lib/inventory'
 import { fmt } from '../lib/format'
 
 type Props = { email: string; onSignOut: () => void }
 
+const TABS = [
+  { id: 'reservations', label: 'Reservations' },
+  { id: 'spools', label: 'Spools' },
+  { id: 'models', label: 'Models' },
+] as const
+type TabId = (typeof TABS)[number]['id']
+
+// The tab lives in the URL (#spools etc.) so a refresh keeps you where you were.
+const tabFromHash = (): TabId => {
+  const h = window.location.hash.slice(1)
+  return TABS.some((t) => t.id === h) ? (h as TabId) : 'reservations'
+}
+
 export function Inventory({ email, onSignOut }: Props) {
   const [spools, setSpools] = useState<SpoolStock[]>([])
   const [reservations, setReservations] = useState<Reservation[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [prints, setPrints] = useState<PrintLog[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [tab, setTab] = useState<TabId>(tabFromHash)
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
   const refresh = useCallback(async () => {
     try {
-      const [stock, active] = await Promise.all([listStock(), listReservations()])
+      const [stock, active, models, recent] = await Promise.all([
+        listStock(),
+        listReservations(),
+        listProducts(),
+        listRecentPrints(),
+      ])
       setSpools(stock)
       setReservations(active)
+      setProducts(models)
+      setPrints(recent)
       setLoadError(null)
     } catch (e) {
       setLoadError((e as Error).message)
@@ -31,6 +66,27 @@ export function Inventory({ email, onSignOut }: Props) {
     void refresh()
   }, [refresh])
 
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  const selectTab = (id: TabId, focus = false) => {
+    setTab(id)
+    history.replaceState(null, '', `#${id}`)
+    if (focus) tabRefs.current[id]?.focus()
+  }
+
+  // Arrow keys move between tabs (standard tablist behaviour).
+  const onTabKey = (e: KeyboardEvent) => {
+    const i = TABS.findIndex((t) => t.id === tab)
+    if (e.key === 'ArrowRight') selectTab(TABS[(i + 1) % TABS.length].id, true)
+    else if (e.key === 'ArrowLeft') selectTab(TABS[(i - 1 + TABS.length) % TABS.length].id, true)
+    else return
+    e.preventDefault()
+  }
+
   const totals = spools.reduce(
     (t, s) => ({
       remaining: t.remaining + s.remaining_grams,
@@ -39,6 +95,12 @@ export function Inventory({ email, onSignOut }: Props) {
     }),
     { remaining: 0, reserved: 0, available: 0 },
   )
+
+  const counts: Record<TabId, number> = {
+    reservations: reservations.length,
+    spools: spools.length,
+    models: products.length,
+  }
 
   return (
     <div className="page">
@@ -77,32 +139,87 @@ export function Inventory({ email, onSignOut }: Props) {
         </div>
       )}
 
-      <main className="grid">
-        <section className="panel">
-          <h2>Add a spool</h2>
-          <AddSpoolForm onAdded={refresh} />
-        </section>
+      <div className="tabs" role="tablist" aria-label="Inventory sections" onKeyDown={onTabKey}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              tabRefs.current[t.id] = el
+            }}
+            type="button"
+            role="tab"
+            id={`tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            className="tab"
+            onClick={() => selectTab(t.id)}
+          >
+            {t.label}
+            {!loading && <span className="count">{counts[t.id]}</span>}
+          </button>
+        ))}
+        <button type="button" className="ghost refresh" onClick={() => void refresh()}>
+          Refresh
+        </button>
+      </div>
 
-        <section className="panel">
-          <h2>Reserve for a print</h2>
-          <ReserveForm spools={spools} onReserved={refresh} />
-        </section>
+      {tab === 'reservations' && (
+        <main className="grid" role="tabpanel" id="panel-reservations" aria-labelledby="tab-reservations">
+          <section className="panel">
+            <h2>Reserve for a print</h2>
+            <ReserveForm
+              spools={spools}
+              products={products}
+              onReserved={refresh}
+              onAddModel={() => selectTab('models')}
+            />
+          </section>
+          <section className="panel">
+            <h2>Active reservations</h2>
+            <ReservationList reservations={reservations} spools={spools} onChanged={refresh} />
+          </section>
+          <section className="panel wide">
+            <h2>Recent prints</h2>
+            <RecentPrints prints={prints} spools={spools} />
+          </section>
+        </main>
+      )}
 
-        <section className="panel wide">
-          <div className="panel-head">
+      {tab === 'spools' && (
+        <main className="grid" role="tabpanel" id="panel-spools" aria-labelledby="tab-spools">
+          <section className="panel">
+            <h2>Add a spool</h2>
+            <AddSpoolForm onAdded={refresh} />
+          </section>
+          <section className="panel spool-help">
+            <h2>How stock works</h2>
+            <p className="muted small">
+              Each brand + color is one total. Adding the same brand and color again adds to it.
+              <br />
+              <strong>Reserved</strong> is set aside for open print jobs; <strong>available</strong> is what’s left to
+              promise. Grams are only deducted when you record a print as printed or failed.
+            </p>
+          </section>
+          <section className="panel wide">
             <h2>Spools</h2>
-            <button type="button" className="ghost" onClick={() => void refresh()}>
-              Refresh
-            </button>
-          </div>
-          <SpoolTable spools={spools} loading={loading} onChanged={refresh} />
-        </section>
+            <SpoolTable spools={spools} loading={loading} onChanged={refresh} />
+          </section>
+        </main>
+      )}
 
-        <section className="panel wide">
-          <h2>Active reservations</h2>
-          <ReservationList reservations={reservations} spools={spools} />
-        </section>
-      </main>
+      {tab === 'models' && (
+        <main className="grid" role="tabpanel" id="panel-models" aria-labelledby="tab-models">
+          <section className="panel wide">
+            <h2>Models</h2>
+            <p className="muted small panel-intro">
+              The things you print, with the grams per print from Elegoo Slicer. Pick one when reserving and the grams
+              are worked out for you.
+            </p>
+            <ProductsPanel products={products} onChanged={refresh} />
+          </section>
+        </main>
+      )}
     </div>
   )
 }

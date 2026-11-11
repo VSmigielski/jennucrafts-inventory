@@ -17,6 +17,27 @@ export type Reservation = {
   job_name: string
   grams: number
   status: 'reserved' | 'consumed' | 'released'
+  product_id: string | null
+  quantity: number | null
+  created_at: string
+  closed_at: string | null
+}
+
+export type Product = {
+  id: string
+  name: string
+  grams_per_unit: number
+  notes: string | null
+  created_at: string
+}
+
+export type PrintLog = {
+  id: string
+  reservation_id: string
+  spool_id: string
+  job_name: string
+  outcome: 'printed' | 'failed'
+  grams_used: number
   created_at: string
 }
 
@@ -87,6 +108,78 @@ export async function updateSpool(
   if (error) throw toFriendlyError(error)
 }
 
+// ---------------------------------------------------------------------------
+// Products (slicer estimates)
+// ---------------------------------------------------------------------------
+
+export async function listProducts(): Promise<Product[]> {
+  const { data, error } = await supabase.from('products').select('*').order('name')
+  if (error) throw toFriendlyError(error)
+  return (data ?? []).map((row) => ({ ...row, grams_per_unit: num(row.grams_per_unit) }))
+}
+
+export async function addProduct(p: { name: string; grams_per_unit: number; notes?: string | null }): Promise<void> {
+  const { error } = await supabase.from('products').insert(p)
+  if (error) throw toFriendlyError(error, p.name)
+}
+
+export async function updateProduct(
+  id: string,
+  p: { name: string; grams_per_unit: number; notes?: string | null },
+): Promise<void> {
+  const { error } = await supabase.from('products').update(p).eq('id', id)
+  if (error) throw toFriendlyError(error, p.name)
+}
+
+export async function deleteProduct(id: string): Promise<void> {
+  const { error } = await supabase.from('products').delete().eq('id', id)
+  if (error) throw toFriendlyError(error)
+}
+
+/** The server computes the grams (quantity × grams per print) and reserves them. */
+export async function reserveProduct(productId: string, quantity: number, spoolId: string): Promise<Reservation> {
+  const { data, error } = await supabase.rpc('reserve_product', {
+    p_product_id: productId,
+    p_quantity: quantity,
+    p_spool_id: spoolId,
+  })
+  if (error) throw toFriendlyError(error)
+  return { ...(data as Reservation), grams: num((data as Reservation).grams) }
+}
+
+// ---------------------------------------------------------------------------
+// After printing
+// ---------------------------------------------------------------------------
+
+/** printed: deduct and close. failed: deduct, keep the reservation open for a reprint. */
+export async function recordPrint(
+  reservationId: string,
+  gramsUsed: number,
+  outcome: 'printed' | 'failed',
+): Promise<void> {
+  const { error } = await supabase.rpc('record_print', {
+    p_reservation_id: reservationId,
+    p_grams_used: gramsUsed,
+    p_outcome: outcome,
+  })
+  if (error) throw toFriendlyError(error)
+}
+
+export async function cancelReservation(reservationId: string): Promise<void> {
+  const { error } = await supabase.rpc('cancel_reservation', { p_reservation_id: reservationId })
+  if (error) throw toFriendlyError(error)
+}
+
+export async function listRecentPrints(limit = 10): Promise<PrintLog[]> {
+  const { data, error } = await supabase
+    .from('print_logs')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw toFriendlyError(error)
+  return (data ?? []).map((row) => ({ ...row, grams_used: num(row.grams_used) }))
+}
+
 /** Calls the database function that checks stock and reserves in one transaction. */
 export async function reserveFilament(
   spoolId: string,
@@ -113,7 +206,7 @@ export class InventoryError extends Error {
   }
 }
 
-function toFriendlyError(error: PostgrestError): InventoryError {
+function toFriendlyError(error: PostgrestError, name?: string): InventoryError {
   if (error.hint === 'insufficient_filament') {
     let missing: number | undefined
     try {
@@ -122,6 +215,9 @@ function toFriendlyError(error: PostgrestError): InventoryError {
       missing = undefined
     }
     return new InventoryError(error.message, error.hint, missing)
+  }
+  if (error.code === '23505' && error.message.includes('products_unique_name')) {
+    return new InventoryError(`You already have a model called “${name ?? 'that'}”.`, error.code)
   }
   if (error.code === '23514') {
     return new InventoryError('That value is not allowed (check grams and text fields).', error.code)

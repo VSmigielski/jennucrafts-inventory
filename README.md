@@ -4,6 +4,8 @@ A single-page React + TypeScript app on Supabase for tracking PLA spools and res
 
 - **Add a spool:** brand, color, grams. Each brand + color is one total: adding Elegoo Black again adds the grams to the existing Elegoo Black row (spools of the same brand and color are interchangeable).
 - **Edit and search spools:** search by brand or color; *Edit* on a row changes its brand, color or remaining grams (never below what's reserved, never into a duplicate brand + color).
+- **Models:** the things you print, with grams per print from Elegoo Slicer. Reserving by model + quantity lets the server work out the grams.
+- **After printing:** *Printed* records the actual grams used, deducts them and closes the reservation; *Failed* deducts the grams but keeps the reservation open for a reprint; *Cancel* frees the grams. Every attempt is kept in a print log.
 - **Reserve grams for a print job:** pick a spool, enter grams and a job name.
 - **See stock per spool:** remaining, reserved, and available (remaining − reserved).
 
@@ -29,6 +31,8 @@ Files:
 | `supabase/migrations/20261111190000_one_stock_row_per_brand_color.sql` | One row per brand + color; `add_spool_stock` adds grams to the existing total |
 | `supabase/migrations/20261111200000_edit_spool.sql` | `update_spool`: edit brand, color and remaining grams |
 | `supabase/migrations/20261111210000_owner_only_access.sql` | Sign-in required; only accounts in `private.app_users` can read or change stock |
+| `supabase/migrations/20261111220000_record_prints.sql` | `record_print` (printed / failed) and `cancel_reservation`, `print_logs` table |
+| `supabase/migrations/20261111230000_products.sql` | Models (`products`) with grams per print; `reserve_product` |
 | `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
 | `src/lib/inventory.ts` | Data access: list stock, add spool, call `reserve_filament`, turn errors into readable messages |
 | `src/components/*` | Add-spool form, reserve form, spool table, active reservations |
