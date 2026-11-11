@@ -251,3 +251,29 @@ tr.files-row > td { background: #f4efe6; padding: 0.25rem 1rem 1rem; }
   .models-toolbar { flex-wrap: wrap; }
   .models-toolbar input { max-width: none; }
 }
+
+/* Assistant */
+.assistant { display: grid; gap: 0.75rem; }
+.assistant-empty p { margin: 0 0 0.6rem; }
+.examples { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+button.chip { background: #fff; color: var(--ink); border: 1px solid #cfc8bc; border-radius: 999px; padding: 0.35rem 0.8rem; font-weight: 500; font-size: 0.85rem; }
+button.chip:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.chat { display: grid; gap: 0.6rem; max-height: 460px; overflow-y: auto; padding-right: 0.25rem; }
+.bubble { margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; max-width: 46rem; font-size: 0.925rem; }
+.bubble.user { justify-self: end; background: var(--ink); color: var(--paper); border-bottom-right-radius: 3px; }
+.bubble.assistant-msg { justify-self: start; background: #f4efe6; border-bottom-left-radius: 3px; display: grid; gap: 0.6rem; }
+.bubble.assistant-msg > p { margin: 0; }
+.bubble.error { justify-self: start; background: var(--error-bg); color: var(--error-ink); }
+.bubble.thinking { color: var(--ink-soft); font-style: italic; }
+.proposal { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 0.7rem 0.85rem; display: grid; gap: 0.35rem; }
+.proposal.short { border-left-color: var(--error-ink); }
+.proposal.done { border-left-color: var(--ok-ink); background: #f6fbfa; }
+.proposal p { margin: 0; }
+.proposal-head { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.proposal-math { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.proposal-result { font-weight: 700; font-size: 0.9rem; }
+.proposal-result.ok { color: var(--ok-ink); }
+.proposal-result.bad { color: var(--error-ink); }
+.row-buttons.start { justify-content: flex-start; margin-top: 0.2rem; }
+.ask { display: flex; gap: 0.5rem; }
+.ask input { flex: 1; }

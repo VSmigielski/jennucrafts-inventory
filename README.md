@@ -6,6 +6,7 @@ A single-page React + TypeScript app on Supabase for tracking PLA spools and res
 - **Edit and search spools:** search by brand or color; *Edit* on a row changes its brand, color or remaining grams (never below what's reserved, never into a duplicate brand + color).
 - **Models:** the things you print, with grams per print from Elegoo Slicer. Reserving by model + quantity lets the server work out the grams. Each model can hold a photo (shown as a thumbnail) and its 3MF / STL files, stored in a private Supabase Storage bucket (`model-files`, 50 MB per file).
 - **After printing:** *Printed* records the actual grams used, deducts them and closes the reservation; *Failed* deducts the grams but keeps the reservation open for a reprint; *Cancel* frees the grams. Every attempt is kept in a print log.
+- **Assistant:** ask in plain English ("Can I print three black card stands?"). It looks up the model and spools, shows a proposal card with the numbers, and reserves only when you click **Approve**.
 - **Reserve grams for a print job:** pick a spool, enter grams and a job name.
 - **See stock per spool:** remaining, reserved, and available (remaining − reserved).
 
@@ -34,6 +35,8 @@ Files:
 | `supabase/migrations/20261111220000_record_prints.sql` | `record_print` (printed / failed) and `cancel_reservation`, `print_logs` table |
 | `supabase/migrations/20261111230000_products.sql` | Models (`products`) with grams per print; `reserve_product` |
 | `supabase/migrations/20261111240000_model_files.sql` | Private `model-files` bucket, `model_files` table, storage access rules |
+| `supabase/migrations/20261112000000_assistant.sql` | Read-only `propose_reservation`, `assistant_runs` log |
+| `supabase/functions/assistant/index.ts` | Edge Function: Claude with read-only tools |
 | `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
 | `src/lib/inventory.ts` | Data access: list stock, add spool, call `reserve_filament`, turn errors into readable messages |
 | `src/components/*` | Add-spool form, reserve form, spool table, active reservations |
@@ -96,6 +99,29 @@ npm run test:race
 ```
 
 Expected output ends with `PASS: no overbooking.` It leaves a spool labelled *Race test* in the table.
+
+## The assistant
+
+```
+Browser ──"Can I print three black card stands?"──▶ Edge Function `assistant` (runs as the signed-in user)
+                                                     │  Claude (tool use), read-only tools:
+                                                     │   find_models · find_spools · propose_reservation
+                                                     ▼
+                                    proposal card (numbers from Postgres) ──Approve──▶ reserve_product
+                                                                                      (same transaction + row lock
+                                                                                       as the Reserve button)
+```
+
+- **The model never writes and never does arithmetic.** Its tools are read-only; `propose_reservation` computes
+  quantity × grams per print and whether it fits. Nothing changes until a person clicks **Approve**.
+- **One source of truth.** Approve calls `reserve_product`, the same transactional function as the form, so stock is
+  re-checked under a row lock and overbooking is impossible even if stock changed since the proposal.
+- **Runs as the user.** The function forwards the user's JWT, so row-level security and the owner list apply.
+- **Logged.** Every request is stored in `assistant_runs` (prompt, tool calls, proposals, tokens, and the reservation
+  an approval created).
+
+Setup: add `ANTHROPIC_API_KEY` under Supabase → Edge Functions → Secrets. Optional `ASSISTANT_MODEL` overrides the
+model (default `claude-sonnet-5-5`). Source: `supabase/functions/assistant/index.ts`.
 
 ## Sign-in and access
 

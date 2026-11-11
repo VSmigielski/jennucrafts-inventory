@@ -5,6 +5,7 @@ import { SpoolTable } from './SpoolTable'
 import { ReservationList } from './ReservationList'
 import { RecentPrints } from './RecentPrints'
 import { ProductsPanel } from './ProductsPanel'
+import { AssistantPanel } from './AssistantPanel'
 import {
   listProducts,
   listRecentPrints,
@@ -166,6 +167,10 @@ export function Inventory({ email, onSignOut }: Props) {
 
       {tab === 'reservations' && (
         <main className="grid" role="tabpanel" id="panel-reservations" aria-labelledby="tab-reservations">
+          <section className="panel wide assistant-panel">
+            <h2>Assistant</h2>
+            <AssistantPanel onReserved={refresh} />
+          </section>
           <section className="panel">
             <h2>Reserve for a print</h2>
             <ReserveForm
