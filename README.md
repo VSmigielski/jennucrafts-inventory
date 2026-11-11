@@ -1,0 +1,125 @@
+# JennuCrafts Inventory — v1
+
+A single-page React + TypeScript app on Supabase for tracking PLA spools and reserving filament for print jobs.
+
+- **Add a spool:** brand, color, grams. Each brand + color is one total: adding Elegoo Black again adds the grams to the existing Elegoo Black row (spools of the same brand and color are interchangeable).
+- **Edit and search spools:** search by brand or color; *Edit* on a row changes its brand, color or remaining grams (never below what's reserved, never into a duplicate brand + color).
+- **Reserve grams for a print job:** pick a spool, enter grams and a job name.
+- **See stock per spool:** remaining, reserved, and available (remaining − reserved).
+
+## How overbooking is prevented
+
+The browser never decides whether there is enough filament. It calls the Postgres function
+`reserve_filament(spool_id, grams, job_name)`. That function runs in **one transaction**:
+
+1. `SELECT … FOR UPDATE` locks the spool's row.
+2. It sums active reservations and computes available grams.
+3. If the request is too big, it raises `insufficient_filament` with the number of grams you're short.
+4. Otherwise it inserts the reservation and commits, which releases the lock.
+
+A second request for the same spool waits at step 1 until the first commits, then sees the new reservation.
+The app's key can't insert into `reservations` or `spools` directly, so `reserve_filament`, `add_spool_stock` and `update_spool` are the only ways in.
+A trigger also stops anyone lowering a spool's remaining grams below what is already reserved.
+
+Files:
+
+| Path | What it is |
+| --- | --- |
+| `supabase/migrations/20261111000000_spools_and_reservations.sql` | Tables, `spool_stock` view, `reserve_filament` function, RLS and grants |
+| `supabase/migrations/20261111190000_one_stock_row_per_brand_color.sql` | One row per brand + color; `add_spool_stock` adds grams to the existing total |
+| `supabase/migrations/20261111200000_edit_spool.sql` | `update_spool`: edit brand, color and remaining grams |
+| `supabase/migrations/20261111210000_owner_only_access.sql` | Sign-in required; only accounts in `private.app_users` can read or change stock |
+| `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
+| `src/lib/inventory.ts` | Data access: list stock, add spool, call `reserve_filament`, turn errors into readable messages |
+| `src/components/*` | Add-spool form, reserve form, spool table, active reservations |
+| `scripts/race-test.mjs` | Fires 5 parallel 300 g reservations at a 1000 g spool; expects 3 to succeed |
+
+## Run it locally
+
+You need **Node.js 20+**. The commands below are for PowerShell on Windows; they work the same in any terminal.
+
+```powershell
+cd "D:\JennuCrafts Inventory"
+npm install
+```
+
+Then pick **one** database option. (The hosted project is already set up; this is for a fresh copy.)
+
+### Option A — a hosted Supabase project (simplest)
+
+1. Create a project at <https://supabase.com/dashboard> (e.g. name it *JennuCrafts Inventory*).
+2. Apply the migrations (every file, oldest first), either:
+   - **Dashboard:** open *SQL Editor*, paste the contents of
+     each file in `supabase/migrations` in order, and click *Run*; or
+   - **CLI:**
+     ```powershell
+     npx supabase login
+     npx supabase link --project-ref YOUR-PROJECT-REF
+     npx supabase db push
+     ```
+3. Copy `.env.example` to `.env.local` and fill in the values from
+   *Project Settings → API*: the Project URL and the **publishable** key (`sb_publishable_…`).
+   ```powershell
+   Copy-Item .env.example .env.local
+   notepad .env.local
+   ```
+
+### Option B — Supabase running on your machine (needs Docker Desktop)
+
+```powershell
+npx supabase init          # once; answer "N" to the VS Code / Deno prompts
+npx supabase start         # first run downloads the containers
+npx supabase db reset      # applies everything in supabase/migrations
+npx supabase status        # shows API URL and publishable key
+```
+
+Put the `API URL` and publishable key from `supabase status` into `.env.local`.
+`npx supabase init` keeps the existing `supabase/migrations` folder.
+
+### Start the app
+
+```powershell
+npm run dev
+```
+
+Open <http://localhost:5173>.
+
+### Prove there's no overbooking (optional)
+
+```powershell
+npm run test:race
+```
+
+Expected output ends with `PASS: no overbooking.` It leaves a spool labelled *Race test* in the table.
+
+## Sign-in and access
+
+The app requires sign-in (Supabase Auth, email + password). Only accounts listed in
+`private.app_users` can read or change stock; anyone else who signs in sees a "No access" screen,
+and the database refuses their requests.
+
+To give an account access:
+
+1. Supabase dashboard → **Authentication → Users → Add user → Create new user** (tick *Auto Confirm User*).
+2. SQL Editor:
+   ```sql
+   insert into private.app_users (user_id)
+   select id from auth.users where email = 'you@example.com';
+   ```
+
+The race test signs in too:
+```powershell
+$env:JC_EMAIL="you@example.com"; $env:JC_PASSWORD="your-password"; npm run test:race
+```
+
+## Deployment
+
+Hosted on Netlify (project **jennucrafts-inventory**), building from this GitHub repo:
+every push to `main` rebuilds and publishes the site. Build settings live in `netlify.toml`.
+
+## Next steps (not in v1)
+
+- Mark a reservation as printed (consumed, deducting grams) or cancelled (released).
+- Log actual usage, including failed prints.
+- Products with saved Elegoo Slicer estimates, quotes, and draft orders.
+- The assistant that turns "Can I print three black card stands?" into these database calls.
