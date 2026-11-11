@@ -1,4 +1,12 @@
-import { Fragment, useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
 import { addProduct, deleteProduct, updateProduct, type Product } from '../lib/inventory'
 import { deleteModelFiles, listModelFiles, signedUrls, type ModelFile } from '../lib/modelFiles'
 import { ModelFilesPanel } from './ModelFilesPanel'
@@ -6,10 +14,17 @@ import { fmt } from '../lib/format'
 
 type Props = { products: Product[]; onChanged: () => Promise<void> }
 
-/** Models you print (stored as "products"), with the grams per print from Elegoo Slicer. */
+const COLS = 4
+
+/**
+ * Models you print (stored as "products"), with grams per print from Elegoo Slicer.
+ * Compact one-line rows; clicking a row expands it to show notes and files.
+ */
 export function ProductsPanel({ products, onChanged }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
   const [files, setFiles] = useState<ModelFile[]>([])
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [filesError, setFilesError] = useState<string | null>(null)
@@ -31,38 +46,84 @@ export function ProductsPanel({ products, onChanged }: Props) {
   }, [loadFiles, products])
 
   const filesFor = (id: string) => files.filter((f) => f.product_id === id)
+  const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id))
+
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = products.filter((p) => {
+    const text = `${p.name} ${p.notes ?? ''}`.toLowerCase()
+    return words.every((w) => text.includes(w))
+  })
 
   return (
     <>
-      <AddProductForm onAdded={onChanged} />
+      <div className="models-toolbar">
+        {products.length > 0 && (
+          <input
+            type="search"
+            aria-label="Search models"
+            placeholder="Search models…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            autoComplete="off"
+          />
+        )}
+        {words.length > 0 && (
+          <span className="muted small">
+            {shown.length} of {products.length}
+          </span>
+        )}
+        <button
+          type="button"
+          className={adding ? 'ghost' : ''}
+          onClick={() => setAdding((a) => !a)}
+          aria-expanded={adding}
+        >
+          {adding ? 'Close' : '+ Add model'}
+        </button>
+      </div>
+
+      {(adding || products.length === 0) && (
+        <AddProductForm
+          onAdded={async (id) => {
+            await onChanged()
+            setAdding(false)
+            setQuery('')
+            setOpenId(id) // open the new model so files can be added straight away
+          }}
+        />
+      )}
+
       {filesError && (
         <p className="note error" role="alert">
           {filesError}
         </p>
       )}
+
       {products.length === 0 ? (
         <p className="muted">No models yet. Add the things you print and their Elegoo Slicer estimate.</p>
+      ) : shown.length === 0 ? (
+        <p className="muted">No models match “{query.trim()}”.</p>
       ) : (
         <div className="table-wrap">
-          <table>
+          <table className="models">
             <thead>
               <tr>
-                <th scope="col" className="thumb-col">
-                  <span className="sr-only">Photo</span>
+                <th scope="col" className="lead-col">
+                  <span className="sr-only">Expand</span>
                 </th>
                 <th scope="col">Model</th>
                 <th scope="col" className="num">Grams per print</th>
-                <th scope="col">Notes</th>
                 <th scope="col" className="actions">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {products.map((p) => {
+              {shown.map((p) => {
                 const own = filesFor(p.id)
                 const photo = own.find((f) => f.kind === 'image')
                 const thumb = photo ? urls[photo.storage_path] : undefined
+                const open = openId === p.id
                 return (
                   <Fragment key={p.id}>
                     {p.id === editingId ? (
@@ -80,15 +141,16 @@ export function ProductsPanel({ products, onChanged }: Props) {
                         product={p}
                         thumb={thumb}
                         files={own}
-                        filesOpen={openId === p.id}
-                        onToggleFiles={() => setOpenId(openId === p.id ? null : p.id)}
+                        open={open}
+                        onToggle={() => toggle(p.id)}
                         onEdit={() => setEditingId(p.id)}
                         onDeleted={onChanged}
                       />
                     )}
-                    {openId === p.id && (
-                      <tr className="files-row">
-                        <td colSpan={5}>
+                    {open && (
+                      <tr className="files-row" id={`model-${p.id}`}>
+                        <td colSpan={COLS}>
+                          {p.notes && <p className="model-notes">{p.notes}</p>}
                           <ModelFilesPanel
                             productId={p.id}
                             productName={p.name}
@@ -110,38 +172,42 @@ export function ProductsPanel({ products, onChanged }: Props) {
   )
 }
 
-function AddProductForm({ onAdded }: { onAdded: () => Promise<void> }) {
+function AddProductForm({ onAdded }: { onAdded: (id: string) => Promise<void> }) {
   const [name, setName] = useState('')
   const [grams, setGrams] = useState('')
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     const g = Number(grams)
-    if (!name.trim()) return setMessage({ kind: 'error', text: 'Give the model a name.' })
-    if (grams.trim() === '' || !Number.isFinite(g) || g <= 0)
-      return setMessage({ kind: 'error', text: 'Grams per print must be greater than 0.' })
+    if (!name.trim()) return setError('Give the model a name.')
+    if (grams.trim() === '' || !Number.isFinite(g) || g <= 0) return setError('Grams per print must be greater than 0.')
     setBusy(true)
-    setMessage(null)
+    setError(null)
     try {
-      await addProduct({ name: name.trim(), grams_per_unit: g })
-      setMessage({ kind: 'ok', text: `Added ${name.trim()} (${fmt(g)} g per print).` })
+      const id = await addProduct({ name: name.trim(), grams_per_unit: g })
       setName('')
       setGrams('')
-      await onAdded()
+      await onAdded(id)
     } catch (err) {
-      setMessage({ kind: 'error', text: (err as Error).message })
+      setError((err as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <form className="inline-form" onSubmit={submit}>
+    <form className="inline-form add-model" onSubmit={submit}>
       <label>
         Model
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Card stand" maxLength={120} />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Card stand"
+          maxLength={120}
+          autoFocus
+        />
       </label>
       <label>
         Grams per print
@@ -158,9 +224,9 @@ function AddProductForm({ onAdded }: { onAdded: () => Promise<void> }) {
       <button type="submit" disabled={busy}>
         {busy ? 'Adding…' : 'Add model'}
       </button>
-      {message && (
-        <p className={`note ${message.kind} full`} role="status">
-          {message.text}
+      {error && (
+        <p className="note error full" role="alert">
+          {error}
         </p>
       )}
     </form>
@@ -168,23 +234,38 @@ function AddProductForm({ onAdded }: { onAdded: () => Promise<void> }) {
 }
 
 function Thumb({ url, name }: { url?: string; name: string }) {
-  return url ? <img className="thumb" src={url} alt={`${name} photo`} /> : <div className="thumb empty" aria-hidden="true" />
+  return url ? (
+    <img className="thumb" src={url} alt={`${name} photo`} />
+  ) : (
+    <div className="thumb empty" aria-hidden="true" />
+  )
+}
+
+function FileCounts({ files }: { files: ModelFile[] }) {
+  const n = (k: ModelFile['kind']) => files.filter((f) => f.kind === k).length
+  const parts = [
+    [n('stl'), 'STL'],
+    [n('3mf'), '3MF'],
+    [n('image'), n('image') === 1 ? 'photo' : 'photos'],
+  ].filter(([c]) => (c as number) > 0)
+  if (!parts.length) return <span className="file-counts muted">no files</span>
+  return <span className="file-counts">{parts.map(([c, l]) => `${c} ${l}`).join(' · ')}</span>
 }
 
 function ProductRow({
   product: p,
   thumb,
   files,
-  filesOpen,
-  onToggleFiles,
+  open,
+  onToggle,
   onEdit,
   onDeleted,
 }: {
   product: Product
   thumb?: string
   files: ModelFile[]
-  filesOpen: boolean
-  onToggleFiles: () => void
+  open: boolean
+  onToggle: () => void
   onEdit: () => void
   onDeleted: () => Promise<void>
 }) {
@@ -206,15 +287,35 @@ function ProductRow({
     }
   }
 
+  // Clicking anywhere on the row expands it, except on its buttons.
+  const onRowClick = (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button, input, a')) return
+    onToggle()
+  }
+
   return (
     <>
-      <tr>
-        <td className="thumb-col">
-          <Thumb url={thumb} name={p.name} />
+      <tr className={`model-row ${open ? 'open' : ''}`} onClick={onRowClick}>
+        <td className="lead-col">
+          <div className="lead">
+            <button
+              type="button"
+              className="chevron"
+              onClick={onToggle}
+              aria-expanded={open}
+              aria-controls={`model-${p.id}`}
+              aria-label={`${open ? 'Collapse' : 'Expand'} ${p.name}`}
+            >
+              {open ? '▾' : '▸'}
+            </button>
+            <Thumb url={thumb} name={p.name} />
+          </div>
         </td>
-        <td className="strong">{p.name}</td>
+        <td>
+          <span className="strong">{p.name}</span>
+          <FileCounts files={files} />
+        </td>
         <td className="num">{fmt(p.grams_per_unit)} g</td>
-        <td className="muted">{p.notes}</td>
         <td className="actions">
           {confirming ? (
             <div className="row-buttons">
@@ -230,19 +331,15 @@ function ProductRow({
             </div>
           ) : (
             <div className="row-buttons">
-              <button
-                type="button"
-                className={`ghost ${filesOpen ? 'pressed' : ''}`}
-                onClick={onToggleFiles}
-                aria-expanded={filesOpen}
-                aria-label={`Files for ${p.name}`}
-              >
-                Files{files.length ? ` (${files.length})` : ''}
-              </button>
               <button type="button" className="ghost" onClick={onEdit} aria-label={`Edit ${p.name}`}>
                 Edit
               </button>
-              <button type="button" className="ghost" onClick={() => setConfirming(true)} aria-label={`Delete ${p.name}`}>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setConfirming(true)}
+                aria-label={`Delete ${p.name}`}
+              >
                 Delete
               </button>
             </div>
@@ -251,7 +348,7 @@ function ProductRow({
       </tr>
       {error && (
         <tr>
-          <td colSpan={5}>
+          <td colSpan={COLS}>
             <p className="note error" role="alert">
               {error}
             </p>
@@ -303,12 +400,32 @@ function EditProductRow({
   return (
     <>
       <tr className="editing" onKeyDown={onKeyDown}>
-        <td className="thumb-col">
-          <Thumb url={thumb} name={p.name} />
+        <td className="lead-col">
+          <div className="lead">
+            <span className="chevron placeholder" aria-hidden="true" />
+            <Thumb url={thumb} name={p.name} />
+          </div>
         </td>
         <td>
           <form id={formId} onSubmit={save} />
-          <input form={formId} aria-label="Model name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
+          <div className="edit-stack">
+            <input
+              form={formId}
+              aria-label="Model name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={120}
+              autoFocus
+            />
+            <input
+              form={formId}
+              aria-label="Notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              maxLength={500}
+              placeholder="Notes (optional), e.g. 0.2 mm, 15% infill"
+            />
+          </div>
         </td>
         <td className="num">
           <input
@@ -323,9 +440,6 @@ function EditProductRow({
             className="num-input"
           />
         </td>
-        <td>
-          <input form={formId} aria-label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="optional" />
-        </td>
         <td className="actions">
           <div className="row-buttons">
             <button type="submit" form={formId} disabled={busy}>
@@ -339,7 +453,7 @@ function EditProductRow({
       </tr>
       {error && (
         <tr className="editing">
-          <td colSpan={5}>
+          <td colSpan={COLS}>
             <p className="note error" role="alert">
               {error}
             </p>

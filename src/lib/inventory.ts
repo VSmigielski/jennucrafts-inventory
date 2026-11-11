@@ -118,9 +118,11 @@ export async function listProducts(): Promise<Product[]> {
   return (data ?? []).map((row) => ({ ...row, grams_per_unit: num(row.grams_per_unit) }))
 }
 
-export async function addProduct(p: { name: string; grams_per_unit: number; notes?: string | null }): Promise<void> {
-  const { error } = await supabase.from('products').insert(p)
+/** Returns the new model's id. */
+export async function addProduct(p: { name: string; grams_per_unit: number; notes?: string | null }): Promise<string> {
+  const { data, error } = await supabase.from('products').insert(p).select('id').single()
   if (error) throw toFriendlyError(error, p.name)
+  return data.id as string
 }
 
 export async function updateProduct(
