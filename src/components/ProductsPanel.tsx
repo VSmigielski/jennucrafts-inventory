@@ -7,20 +7,35 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
-import { addProduct, deleteProduct, updateProduct, type Product } from '../lib/inventory'
+import {
+  createModel,
+  deleteProduct,
+  updateProduct,
+  type ModelCost,
+  type ModelPart,
+  type Product,
+  type SpoolStock,
+} from '../lib/inventory'
 import { deleteModelFiles, listModelFiles, signedUrls, type ModelFile } from '../lib/modelFiles'
 import { ModelFilesPanel } from './ModelFilesPanel'
-import { fmt } from '../lib/format'
+import { ModelPartsPanel, SpoolSelect } from './ModelPartsPanel'
+import { eur, fmt } from '../lib/format'
 
-type Props = { products: Product[]; onChanged: () => Promise<void> }
+type Props = {
+  products: Product[]
+  spools: SpoolStock[]
+  parts: ModelPart[]
+  costs: ModelCost[]
+  onChanged: () => Promise<void>
+}
 
-const COLS = 4
+const COLS = 5
 
 /**
  * Models you print (stored as "products"), with grams per print from Elegoo Slicer.
  * Compact one-line rows; clicking a row expands it to show notes and files.
  */
-export function ProductsPanel({ products, onChanged }: Props) {
+export function ProductsPanel({ products, spools, parts, costs, onChanged }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -46,6 +61,8 @@ export function ProductsPanel({ products, onChanged }: Props) {
   }, [loadFiles, products])
 
   const filesFor = (id: string) => files.filter((f) => f.product_id === id)
+  const partsFor = (id: string) => parts.filter((p) => p.product_id === id)
+  const costFor = (id: string) => costs.find((c) => c.product_id === id)
   const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id))
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -84,6 +101,7 @@ export function ProductsPanel({ products, onChanged }: Props) {
 
       {(adding || products.length === 0) && (
         <AddProductForm
+          spools={spools}
           onAdded={async (id) => {
             await onChanged()
             setAdding(false)
@@ -113,6 +131,7 @@ export function ProductsPanel({ products, onChanged }: Props) {
                 </th>
                 <th scope="col">Model</th>
                 <th scope="col" className="num">Grams per print</th>
+                <th scope="col" className="num">COGS</th>
                 <th scope="col" className="actions">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -140,6 +159,8 @@ export function ProductsPanel({ products, onChanged }: Props) {
                       <ProductRow
                         product={p}
                         thumb={thumb}
+                        cost={costFor(p.id)}
+                        partCount={partsFor(p.id).length}
                         files={own}
                         open={open}
                         onToggle={() => toggle(p.id)}
@@ -151,6 +172,13 @@ export function ProductsPanel({ products, onChanged }: Props) {
                       <tr className="files-row" id={`model-${p.id}`}>
                         <td colSpan={COLS}>
                           {p.notes && <p className="model-notes">{p.notes}</p>}
+                          <ModelPartsPanel
+                            productId={p.id}
+                            parts={partsFor(p.id)}
+                            cost={costFor(p.id)}
+                            spools={spools}
+                            onChanged={onChanged}
+                          />
                           <ModelFilesPanel
                             productId={p.id}
                             productName={p.name}
@@ -172,9 +200,10 @@ export function ProductsPanel({ products, onChanged }: Props) {
   )
 }
 
-function AddProductForm({ onAdded }: { onAdded: (id: string) => Promise<void> }) {
+function AddProductForm({ spools, onAdded }: { spools: SpoolStock[]; onAdded: (id: string) => Promise<void> }) {
   const [name, setName] = useState('')
   const [grams, setGrams] = useState('')
+  const [spoolId, setSpoolId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -186,9 +215,10 @@ function AddProductForm({ onAdded }: { onAdded: (id: string) => Promise<void> })
     setBusy(true)
     setError(null)
     try {
-      const id = await addProduct({ name: name.trim(), grams_per_unit: g })
+      const id = await createModel({ name: name.trim(), grams: g, default_spool_id: spoolId || null })
       setName('')
       setGrams('')
+      setSpoolId('')
       await onAdded(id)
     } catch (err) {
       setError((err as Error).message)
@@ -221,9 +251,16 @@ function AddProductForm({ onAdded }: { onAdded: (id: string) => Promise<void> })
           placeholder="from Elegoo Slicer"
         />
       </label>
+      <label>
+        Default filament
+        <SpoolSelect spools={spools} value={spoolId} onChange={setSpoolId} />
+      </label>
       <button type="submit" disabled={busy}>
         {busy ? 'Adding…' : 'Add model'}
       </button>
+      <p className="hint full">
+        Uses more than one filament? Add the model, then add the other filaments in its expanded view.
+      </p>
       {error && (
         <p className="note error full" role="alert">
           {error}
@@ -252,9 +289,17 @@ function FileCounts({ files }: { files: ModelFile[] }) {
   return <span className="file-counts">{parts.map(([c, l]) => `${c} ${l}`).join(' · ')}</span>
 }
 
+function ModelCogs({ cost }: { cost: ModelCost | undefined }) {
+  if (!cost) return <span className="muted">—</span>
+  if (cost.cost_paid === null) return <span className="cost-missing">needs price</span>
+  return <span className="cost">{eur(cost.cost_paid)}</span>
+}
+
 function ProductRow({
   product: p,
   thumb,
+  cost,
+  partCount,
   files,
   open,
   onToggle,
@@ -263,6 +308,8 @@ function ProductRow({
 }: {
   product: Product
   thumb?: string
+  cost: ModelCost | undefined
+  partCount: number
   files: ModelFile[]
   open: boolean
   onToggle: () => void
@@ -315,7 +362,13 @@ function ProductRow({
           <span className="strong">{p.name}</span>
           <FileCounts files={files} />
         </td>
-        <td className="num">{fmt(p.grams_per_unit)} g</td>
+        <td className="num">
+          {fmt(p.grams_per_unit)} g
+          {partCount > 1 && <span className="file-counts">{partCount} filaments</span>}
+        </td>
+        <td className="num">
+          <ModelCogs cost={cost} />
+        </td>
         <td className="actions">
           {confirming ? (
             <div className="row-buttons">
@@ -371,7 +424,6 @@ function EditProductRow({
   onSaved: () => Promise<void>
 }) {
   const [name, setName] = useState(p.name)
-  const [grams, setGrams] = useState(String(p.grams_per_unit))
   const [notes, setNotes] = useState(p.notes ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -379,13 +431,11 @@ function EditProductRow({
 
   async function save(e: FormEvent) {
     e.preventDefault()
-    const g = Number(grams)
     if (!name.trim()) return setError('Give the model a name.')
-    if (grams.trim() === '' || !Number.isFinite(g) || g <= 0) return setError('Grams per print must be greater than 0.')
     setBusy(true)
     setError(null)
     try {
-      await updateProduct(p.id, { name: name.trim(), grams_per_unit: g, notes: notes.trim() || null })
+      await updateProduct(p.id, { name: name.trim(), notes: notes.trim() || null })
       await onSaved()
     } catch (err) {
       setError((err as Error).message)
@@ -427,19 +477,11 @@ function EditProductRow({
             />
           </div>
         </td>
-        <td className="num">
-          <input
-            form={formId}
-            aria-label="Grams per print"
-            type="number"
-            inputMode="decimal"
-            min={0.01}
-            step="0.01"
-            value={grams}
-            onChange={(e) => setGrams(e.target.value)}
-            className="num-input"
-          />
+        <td className="num muted small">
+          {fmt(p.grams_per_unit)} g
+          <span className="file-counts">edit grams under Filaments</span>
         </td>
+        <td />
         <td className="actions">
           <div className="row-buttons">
             <button type="submit" form={formId} disabled={busy}>

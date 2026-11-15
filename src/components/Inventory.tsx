@@ -7,10 +7,14 @@ import { RecentPrints } from './RecentPrints'
 import { ProductsPanel } from './ProductsPanel'
 import { AssistantPanel } from './AssistantPanel'
 import {
+  listModelCosts,
+  listModelParts,
   listProducts,
   listRecentPrints,
   listReservations,
   listStock,
+  type ModelCost,
+  type ModelPart,
   type PrintLog,
   type Product,
   type Reservation,
@@ -38,6 +42,8 @@ export function Inventory({ email, onSignOut }: Props) {
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [prints, setPrints] = useState<PrintLog[]>([])
+  const [parts, setParts] = useState<ModelPart[]>([])
+  const [costs, setCosts] = useState<ModelCost[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [tab, setTab] = useState<TabId>(tabFromHash)
@@ -45,16 +51,20 @@ export function Inventory({ email, onSignOut }: Props) {
 
   const refresh = useCallback(async () => {
     try {
-      const [stock, active, models, recent] = await Promise.all([
+      const [stock, active, models, recent, modelParts, modelCosts] = await Promise.all([
         listStock(),
         listReservations(),
         listProducts(),
         listRecentPrints(),
+        listModelParts(),
+        listModelCosts(),
       ])
       setSpools(stock)
       setReservations(active)
       setProducts(models)
       setPrints(recent)
+      setParts(modelParts)
+      setCosts(modelCosts)
       setLoadError(null)
     } catch (e) {
       setLoadError((e as Error).message)
@@ -176,6 +186,7 @@ export function Inventory({ email, onSignOut }: Props) {
             <ReserveForm
               spools={spools}
               products={products}
+              parts={parts}
               onReserved={refresh}
               onAddModel={() => selectTab('models')}
             />
@@ -204,6 +215,9 @@ export function Inventory({ email, onSignOut }: Props) {
               <br />
               <strong>Reserved</strong> is set aside for open print jobs; <strong>available</strong> is what’s left to
               promise. Grams are only deducted when you record a print as printed or failed.
+              <br />
+              <strong>Prices</strong> are per kg: the regular (list) price and what you actually paid. Restocking a color
+              averages both by weight, and the paid price is what model COGS are based on.
             </p>
           </section>
           <section className="panel wide">
@@ -221,7 +235,7 @@ export function Inventory({ email, onSignOut }: Props) {
               The things you print, with the grams per print from Elegoo Slicer. Pick one when reserving and the grams
               are worked out for you.
             </p>
-            <ProductsPanel products={products} onChanged={refresh} />
+            <ProductsPanel products={products} spools={spools} parts={parts} costs={costs} onChanged={refresh} />
           </section>
         </main>
       )}

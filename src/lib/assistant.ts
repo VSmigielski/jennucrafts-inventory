@@ -1,12 +1,11 @@
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from './supabase'
-import { reserveProduct, type Reservation } from './inventory'
+import { reserveModel } from './inventory'
 
-/** A reservation the assistant suggests. All numbers come from the database (propose_reservation). */
-export type Proposal = {
-  model_id: string
-  model_name: string
-  quantity: number
+/** One filament of a proposal. */
+export type ProposalPart = {
+  part_id: string
+  label: string
   grams_per_unit: number
   grams_needed: number
   spool_id: string
@@ -18,6 +17,20 @@ export type Proposal = {
   available_after: number
   fits: boolean
   missing_grams: number
+  paid_price_per_kg: number | null
+  cost_paid: number | null
+}
+
+/** A reservation the assistant suggests. All numbers come from the database (propose_model). */
+export type Proposal = {
+  model_id: string
+  model_name: string
+  quantity: number
+  grams_per_unit: number
+  grams_needed: number
+  parts: ProposalPart[]
+  fits: boolean
+  cost_paid: number | null
 }
 
 export type AssistantAnswer = {
@@ -28,16 +41,27 @@ export type AssistantAnswer = {
 
 export type Turn = { role: 'user' | 'assistant'; text: string }
 
+const n = (v: unknown) => Number(v ?? 0)
+const nOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v))
+
 const toNumbers = (p: Proposal): Proposal => ({
   ...p,
-  quantity: Number(p.quantity),
-  grams_per_unit: Number(p.grams_per_unit),
-  grams_needed: Number(p.grams_needed),
-  remaining_grams: Number(p.remaining_grams),
-  reserved_grams: Number(p.reserved_grams),
-  available_grams: Number(p.available_grams),
-  available_after: Number(p.available_after),
-  missing_grams: Number(p.missing_grams),
+  quantity: n(p.quantity),
+  grams_per_unit: n(p.grams_per_unit),
+  grams_needed: n(p.grams_needed),
+  cost_paid: nOrNull(p.cost_paid),
+  parts: (p.parts ?? []).map((x) => ({
+    ...x,
+    grams_per_unit: n(x.grams_per_unit),
+    grams_needed: n(x.grams_needed),
+    remaining_grams: n(x.remaining_grams),
+    reserved_grams: n(x.reserved_grams),
+    available_grams: n(x.available_grams),
+    available_after: n(x.available_after),
+    missing_grams: n(x.missing_grams),
+    paid_price_per_kg: nOrNull(x.paid_price_per_kg),
+    cost_paid: nOrNull(x.cost_paid),
+  })),
 })
 
 export async function askAssistant(message: string, history: Turn[]): Promise<AssistantAnswer> {
@@ -64,10 +88,12 @@ export async function askAssistant(message: string, history: Turn[]): Promise<As
  * Approving runs the same transactional reservation as the Reserve button,
  * so stock is re-checked under a row lock; then the run is marked approved.
  */
-export async function approveProposal(p: Proposal, runId: string | null): Promise<Reservation> {
-  const r = await reserveProduct(p.model_id, p.quantity, p.spool_id)
-  if (runId) {
-    await supabase.from('assistant_runs').update({ approved_reservation_id: r.id }).eq('id', runId)
+export async function approveProposal(p: Proposal, runId: string | null) {
+  const spools: Record<string, string> = {}
+  for (const part of p.parts) spools[part.part_id] = part.spool_id
+  const r = await reserveModel(p.model_id, p.quantity, spools)
+  if (runId && r.first_reservation_id) {
+    await supabase.from('assistant_runs').update({ approved_reservation_id: r.first_reservation_id }).eq('id', runId)
   }
   return r
 }

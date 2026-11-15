@@ -9,6 +9,9 @@ export type SpoolStock = {
   reserved_grams: number
   available_grams: number
   created_at: string
+  /** Weighted-average prices per kg; null when not set. */
+  regular_price_per_kg: number | null
+  paid_price_per_kg: number | null
 }
 
 export type Reservation = {
@@ -19,8 +22,33 @@ export type Reservation = {
   status: 'reserved' | 'consumed' | 'released'
   product_id: string | null
   quantity: number | null
+  part_id: string | null
+  group_id: string | null
+  cost_paid: number | null
   created_at: string
   closed_at: string | null
+}
+
+/** One filament of a model: grams per print and the default filament. */
+export type ModelPart = {
+  id: string
+  product_id: string
+  label: string
+  grams: number
+  default_spool_id: string | null
+  position: number
+  created_at: string
+}
+
+/** Filament cost per print of a model using its default filaments. */
+export type ModelCost = {
+  product_id: string
+  grams_per_unit: number
+  parts: number
+  parts_without_price: number
+  cost_paid: number | null
+  cost_regular: number | null
+  parts_without_regular: number
 }
 
 export type Product = {
@@ -41,11 +69,18 @@ export type PrintLog = {
   created_at: string
 }
 
-export type NewSpool = { brand: string; color: string; remaining_grams: number }
+export type NewSpool = {
+  brand: string
+  color: string
+  remaining_grams: number
+  regular_price_per_kg?: number | null
+  paid_price_per_kg?: number | null
+}
 
 // Postgres numeric comes back from PostgREST as a number or a string depending
 // on size; normalise so the UI can do arithmetic safely.
 const num = (v: unknown) => Number(v ?? 0)
+const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 
 export async function listStock(): Promise<SpoolStock[]> {
   const { data, error } = await supabase
@@ -58,6 +93,8 @@ export async function listStock(): Promise<SpoolStock[]> {
     remaining_grams: num(row.remaining_grams),
     reserved_grams: num(row.reserved_grams),
     available_grams: num(row.available_grams),
+    regular_price_per_kg: numOrNull(row.regular_price_per_kg),
+    paid_price_per_kg: numOrNull(row.paid_price_per_kg),
   }))
 }
 
@@ -68,7 +105,7 @@ export async function listReservations(): Promise<Reservation[]> {
     .eq('status', 'reserved')
     .order('created_at', { ascending: false })
   if (error) throw toFriendlyError(error)
-  return (data ?? []).map((row) => ({ ...row, grams: num(row.grams) }))
+  return (data ?? []).map((row) => ({ ...row, grams: num(row.grams), cost_paid: numOrNull(row.cost_paid) }))
 }
 
 export type AddStockResult = {
@@ -78,6 +115,8 @@ export type AddStockResult = {
   remaining_grams: number
   /** true when the grams were added to an existing brand + color */
   merged: boolean
+  regular_price_per_kg: number | null
+  paid_price_per_kg: number | null
 }
 
 /** Adds grams to the brand + color total, creating it if it's new. */
@@ -87,23 +126,38 @@ export async function addSpool(spool: NewSpool): Promise<AddStockResult> {
       p_brand: spool.brand,
       p_color: spool.color,
       p_grams: spool.remaining_grams,
+      p_regular_price_per_kg: spool.regular_price_per_kg ?? null,
+      p_paid_price_per_kg: spool.paid_price_per_kg ?? null,
     })
     .single()
   if (error) throw toFriendlyError(error)
   const row = data as AddStockResult
-  return { ...row, remaining_grams: num(row.remaining_grams) }
+  return {
+    ...row,
+    remaining_grams: num(row.remaining_grams),
+    regular_price_per_kg: numOrNull(row.regular_price_per_kg),
+    paid_price_per_kg: numOrNull(row.paid_price_per_kg),
+  }
 }
 
 /** Edits a spool. The database refuses grams below what's reserved and duplicate brand + color rows. */
 export async function updateSpool(
   spoolId: string,
-  changes: { brand: string; color: string; remaining_grams: number },
+  changes: {
+    brand: string
+    color: string
+    remaining_grams: number
+    regular_price_per_kg: number | null
+    paid_price_per_kg: number | null
+  },
 ): Promise<void> {
   const { error } = await supabase.rpc('update_spool', {
     p_spool_id: spoolId,
     p_brand: changes.brand,
     p_color: changes.color,
     p_remaining_grams: changes.remaining_grams,
+    p_regular_price_per_kg: changes.regular_price_per_kg,
+    p_paid_price_per_kg: changes.paid_price_per_kg,
   })
   if (error) throw toFriendlyError(error)
 }
@@ -118,17 +172,23 @@ export async function listProducts(): Promise<Product[]> {
   return (data ?? []).map((row) => ({ ...row, grams_per_unit: num(row.grams_per_unit) }))
 }
 
-/** Returns the new model's id. */
-export async function addProduct(p: { name: string; grams_per_unit: number; notes?: string | null }): Promise<string> {
-  const { data, error } = await supabase.from('products').insert(p).select('id').single()
+/** Creates a model with its first filament part. Returns the new model's id. */
+export async function createModel(p: {
+  name: string
+  grams: number
+  default_spool_id: string | null
+}): Promise<string> {
+  const { data, error } = await supabase.rpc('create_model', {
+    p_name: p.name,
+    p_grams: p.grams,
+    p_default_spool_id: p.default_spool_id,
+  })
   if (error) throw toFriendlyError(error, p.name)
-  return data.id as string
+  return data as string
 }
 
-export async function updateProduct(
-  id: string,
-  p: { name: string; grams_per_unit: number; notes?: string | null },
-): Promise<void> {
+/** Name and notes; grams come from the model's filament parts. */
+export async function updateProduct(id: string, p: { name: string; notes?: string | null }): Promise<void> {
   const { error } = await supabase.from('products').update(p).eq('id', id)
   if (error) throw toFriendlyError(error, p.name)
 }
@@ -136,6 +196,79 @@ export async function updateProduct(
 export async function deleteProduct(id: string): Promise<void> {
   const { error } = await supabase.from('products').delete().eq('id', id)
   if (error) throw toFriendlyError(error)
+}
+
+// ---------------------------------------------------------------------------
+// Model filament parts and COGS
+// ---------------------------------------------------------------------------
+
+export async function listModelParts(): Promise<ModelPart[]> {
+  const { data, error } = await supabase
+    .from('model_parts')
+    .select('*')
+    .order('position')
+    .order('created_at')
+  if (error) throw toFriendlyError(error)
+  return (data ?? []).map((row) => ({ ...row, grams: num(row.grams) }))
+}
+
+export async function listModelCosts(): Promise<ModelCost[]> {
+  const { data, error } = await supabase.from('model_costs').select('*')
+  if (error) throw toFriendlyError(error)
+  return (data ?? []).map((row) => ({
+    ...row,
+    grams_per_unit: num(row.grams_per_unit),
+    parts: num(row.parts),
+    parts_without_price: num(row.parts_without_price),
+    parts_without_regular: num(row.parts_without_regular),
+    cost_paid: numOrNull(row.cost_paid),
+    cost_regular: numOrNull(row.cost_regular),
+  }))
+}
+
+export async function addModelPart(p: {
+  product_id: string
+  label: string
+  grams: number
+  default_spool_id: string | null
+  position: number
+}): Promise<void> {
+  const { error } = await supabase.from('model_parts').insert(p)
+  if (error) throw toFriendlyError(error)
+}
+
+export async function updateModelPart(
+  id: string,
+  p: { label: string; grams: number; default_spool_id: string | null },
+): Promise<void> {
+  const { error } = await supabase.from('model_parts').update(p).eq('id', id)
+  if (error) throw toFriendlyError(error)
+}
+
+export async function deleteModelPart(id: string): Promise<void> {
+  const { error } = await supabase.from('model_parts').delete().eq('id', id)
+  if (error) throw toFriendlyError(error)
+}
+
+/** Reserves quantity × every part of a model in one transaction. spools: part id → spool id overrides. */
+export async function reserveModel(
+  productId: string,
+  quantity: number,
+  spools: Record<string, string>,
+): Promise<{ job_name: string; grams: number; cost_paid: number | null; first_reservation_id: string | null }> {
+  const { data, error } = await supabase.rpc('reserve_model', {
+    p_product_id: productId,
+    p_quantity: quantity,
+    p_spools: spools,
+  })
+  if (error) throw toFriendlyError(error)
+  const d = data as { job_name: string; grams: unknown; cost_paid: unknown; reservation_ids?: string[] }
+  return {
+    job_name: d.job_name,
+    grams: num(d.grams),
+    cost_paid: numOrNull(d.cost_paid),
+    first_reservation_id: d.reservation_ids?.[0] ?? null,
+  }
 }
 
 /** The server computes the grams (quantity × grams per print) and reserves them. */
@@ -220,6 +353,9 @@ function toFriendlyError(error: PostgrestError, name?: string): InventoryError {
   }
   if (error.code === '23505' && error.message.includes('products_unique_name')) {
     return new InventoryError(`You already have a model called “${name ?? 'that'}”.`, error.code)
+  }
+  if (error.hint === 'last_part') {
+    return new InventoryError('A model needs at least one filament. Delete the model instead.', error.hint)
   }
   if (error.code === '23514') {
     return new InventoryError('That value is not allowed (check grams and text fields).', error.code)

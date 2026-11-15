@@ -277,3 +277,26 @@ button.chip:hover:not(:disabled) { background: var(--accent-soft); border-color:
 .row-buttons.start { justify-content: flex-start; margin-top: 0.2rem; }
 .ask { display: flex; gap: 0.5rem; }
 .ask input { flex: 1; }
+
+/* Prices */
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.saving { margin-left: 0.35rem; font-size: 0.72rem; font-weight: 700; color: var(--ok-ink); background: var(--accent-soft); padding: 0.05rem 0.35rem; border-radius: 999px; }
+tfoot td { border-bottom: 0; border-top: 2px solid var(--line); padding-top: 0.6rem; }
+.price-input { max-width: 6.5rem; min-width: 5rem !important; }
+.bar-col { width: 12%; min-width: 80px; }
+.cost { font-variant-numeric: tabular-nums; }
+.cost-missing { color: var(--reserved); font-size: 0.8rem; }
+
+/* Model parts / COGS */
+.parts { margin-bottom: 1rem; }
+.parts-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
+.parts-head h3 { margin: 0; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; }
+table.parts-table { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+table.parts-table th, table.parts-table td { padding: 0.4rem 0.6rem; }
+table.parts-table select { max-width: 100%; }
+button.add-part { margin-top: 0.5rem; }
+.calc-block { display: grid; gap: 0.3rem; }
+.calc-label { font-weight: 600; }
+.calc.total { background: #fff; border: 1px solid var(--line); }
+.proposal-part { display: grid; gap: 0.15rem; }
+.proposal-cost { font-size: 0.875rem; border-top: 1px dashed var(--line); padding-top: 0.35rem; }

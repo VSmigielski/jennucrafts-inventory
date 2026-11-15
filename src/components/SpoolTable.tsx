@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { updateSpool, type SpoolStock } from '../lib/inventory'
-import { fmt } from '../lib/format'
+import { eur, fmt, gramsCost } from '../lib/format'
 
 type Props = { spools: SpoolStock[]; loading: boolean; onChanged: () => Promise<void> }
 
@@ -51,6 +51,8 @@ export function SpoolTable({ spools, loading, onChanged }: Props) {
                 <th scope="col" className="num">Remaining</th>
                 <th scope="col" className="num">Reserved</th>
                 <th scope="col" className="num">Available</th>
+                <th scope="col" className="num">Regular /kg</th>
+                <th scope="col" className="num">Paid /kg</th>
                 <th scope="col" className="bar-col">
                   <span className="sr-only">Usage</span>
                 </th>
@@ -76,9 +78,47 @@ export function SpoolTable({ spools, loading, onChanged }: Props) {
                 ),
               )}
             </tbody>
+            <StockValueFooter spools={shown} />
           </table>
         </div>
       )}
+    </>
+  )
+}
+
+/** Value of the stock on hand at paid and regular prices (rows without a price are left out). */
+function StockValueFooter({ spools }: { spools: SpoolStock[] }) {
+  const paid = spools.filter((s) => s.paid_price_per_kg !== null)
+  const regular = spools.filter((s) => s.regular_price_per_kg !== null)
+  if (!paid.length && !regular.length) return null
+  const paidValue = paid.reduce((t, s) => t + gramsCost(s.remaining_grams, s.paid_price_per_kg!), 0)
+  const regularValue = regular.reduce((t, s) => t + gramsCost(s.remaining_grams, s.regular_price_per_kg!), 0)
+  const unpriced = spools.length - paid.length
+  return (
+    <tfoot>
+      <tr>
+        <td colSpan={5} className="muted small">
+          Stock value{unpriced ? ` (${unpriced} row${unpriced > 1 ? 's' : ''} without a paid price not counted)` : ''}
+        </td>
+        <td className="num strong">{regular.length ? eur(regularValue) : '—'}</td>
+        <td className="num strong">{paid.length ? eur(paidValue) : '—'}</td>
+        <td colSpan={2} />
+      </tr>
+    </tfoot>
+  )
+}
+
+/** Paid price with how much below the regular price it is. */
+function PaidPrice({ s }: { s: SpoolStock }) {
+  if (s.paid_price_per_kg === null) return <span className="muted">—</span>
+  const saving =
+    s.regular_price_per_kg && s.regular_price_per_kg > 0
+      ? Math.round((1 - s.paid_price_per_kg / s.regular_price_per_kg) * 100)
+      : null
+  return (
+    <>
+      {eur(s.paid_price_per_kg)}
+      {saving !== null && saving > 0 && <span className="saving">−{saving}%</span>}
     </>
   )
 }
@@ -92,6 +132,10 @@ function ViewRow({ spool: s, onEdit }: { spool: SpoolStock; onEdit: () => void }
       <td className="num">{fmt(s.remaining_grams)} g</td>
       <td className="num">{fmt(s.reserved_grams)} g</td>
       <td className={`num strong ${s.available_grams <= 0 ? 'empty' : ''}`}>{fmt(s.available_grams)} g</td>
+      <td className="num">{s.regular_price_per_kg === null ? <span className="muted">—</span> : eur(s.regular_price_per_kg)}</td>
+      <td className="num">
+        <PaidPrice s={s} />
+      </td>
       <td className="bar-col">
         <div className="bar" role="img" aria-label={`${Math.round(reservedPct)}% of remaining filament is reserved`}>
           <div className="bar-reserved" style={{ width: `${Math.min(reservedPct, 100)}%` }} />
@@ -112,6 +156,8 @@ function EditRow({ spool: s, onCancel, onSaved }: EditRowProps) {
   const [brand, setBrand] = useState(s.brand)
   const [color, setColor] = useState(s.color)
   const [grams, setGrams] = useState(String(s.remaining_grams))
+  const [regular, setRegular] = useState(s.regular_price_per_kg === null ? '' : String(s.regular_price_per_kg))
+  const [paid, setPaid] = useState(s.paid_price_per_kg === null ? '' : String(s.paid_price_per_kg))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const formId = `edit-${s.id}`
@@ -126,10 +172,20 @@ function EditRow({ spool: s, onCancel, onSaved }: EditRowProps) {
       return setError('Remaining grams must be 0 or more.')
     if (remaining < s.reserved_grams)
       return setError(`${fmt(s.reserved_grams)} g is reserved, so remaining can't go below that.`)
+    const reg = regular.trim() === '' ? null : Number(regular)
+    const pd = paid.trim() === '' ? null : Number(paid)
+    if ((reg !== null && !(reg >= 0)) || (pd !== null && !(pd >= 0)))
+      return setError('Prices must be 0 or more (or left empty).')
     setBusy(true)
     setError(null)
     try {
-      await updateSpool(s.id, { brand: brand.trim(), color: color.trim(), remaining_grams: remaining })
+      await updateSpool(s.id, {
+        brand: brand.trim(),
+        color: color.trim(),
+        remaining_grams: remaining,
+        regular_price_per_kg: reg,
+        paid_price_per_kg: pd,
+      })
       await onSaved()
     } catch (err) {
       setError((err as Error).message)
@@ -175,6 +231,34 @@ function EditRow({ spool: s, onCancel, onSaved }: EditRowProps) {
         <td className={`num strong ${preview < 0 ? 'empty' : ''}`}>
           {Number.isFinite(preview) ? `${fmt(preview)} g` : '—'}
         </td>
+        <td className="num">
+          <input
+            form={formId}
+            aria-label="Regular price per kg"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            value={regular}
+            onChange={(e) => setRegular(e.target.value)}
+            className="num-input price-input"
+            placeholder="€"
+          />
+        </td>
+        <td className="num">
+          <input
+            form={formId}
+            aria-label="Paid price per kg"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            value={paid}
+            onChange={(e) => setPaid(e.target.value)}
+            className="num-input price-input"
+            placeholder="€"
+          />
+        </td>
         <td className="bar-col" />
         <td className="actions">
           <div className="row-buttons">
@@ -189,7 +273,7 @@ function EditRow({ spool: s, onCancel, onSaved }: EditRowProps) {
       </tr>
       {error && (
         <tr className="editing">
-          <td colSpan={7}>
+          <td colSpan={9}>
             <p className="note error" role="alert">
               {error}
             </p>

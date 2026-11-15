@@ -2,31 +2,35 @@ import { useEffect, useState, type FormEvent } from 'react'
 import {
   InventoryError,
   reserveFilament,
-  reserveProduct,
+  reserveModel,
+  type ModelPart,
   type Product,
   type SpoolStock,
 } from '../lib/inventory'
-import { fmt } from '../lib/format'
+import { eur, fmt, gramsCost } from '../lib/format'
+import { SpoolSelect } from './ModelPartsPanel'
 
 type Props = {
   spools: SpoolStock[]
   products: Product[]
+  parts: ModelPart[]
   onReserved: () => Promise<void>
   onAddModel: () => void
 }
 
 const CUSTOM = 'custom'
 
-export function ReserveForm({ spools, products, onReserved, onAddModel }: Props) {
+export function ReserveForm({ spools, products, parts, onReserved, onAddModel }: Props) {
   const [spoolId, setSpoolId] = useState('')
   const [modelId, setModelId] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [grams, setGrams] = useState('')
   const [jobName, setJobName] = useState('')
+  // Per-order filament swaps: part id -> spool id (parts not listed use their default).
+  const [overrides, setOverrides] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
 
-  // Default to the first spool / model once lists load, and drop selections that no longer exist.
   useEffect(() => {
     if (spools.length && !spools.some((s) => s.id === spoolId)) setSpoolId(spools[0].id)
   }, [spools, spoolId])
@@ -34,45 +38,80 @@ export function ReserveForm({ spools, products, onReserved, onAddModel }: Props)
   // Until you pick something, default to the first model (or custom grams if there are none).
   const chosenId =
     modelId === CUSTOM || products.some((p) => p.id === modelId) ? modelId : (products[0]?.id ?? CUSTOM)
-
-  const spool = spools.find((s) => s.id === spoolId)
   const model = products.find((p) => p.id === chosenId)
+  const modelParts = model ? parts.filter((p) => p.product_id === model.id) : []
+  const byId = new Map(spools.map((s) => [s.id, s]))
+
   const qty = Number(quantity)
   const qtyOk = Number.isInteger(qty) && qty >= 1
-  // Preview only — the server does the real calculation and stock check.
-  const needed = model ? (qtyOk ? model.grams_per_unit * qty : NaN) : Number(grams)
-  const afterwards = spool && Number.isFinite(needed) && needed > 0 ? spool.available_grams - needed : NaN
+
+  // Preview only — the server repeats the calculation and the stock check under a lock.
+  const plan = modelParts.map((p) => {
+    const sid = overrides[p.id] ?? p.default_spool_id ?? ''
+    const spool = byId.get(sid)
+    const need = qtyOk ? p.grams * qty : NaN
+    return { part: p, spoolId: sid, spool, need, cost: spool?.paid_price_per_kg != null ? gramsCost(need, spool.paid_price_per_kg) : null }
+  })
+  const perSpool = new Map<string, number>()
+  for (const x of plan) if (x.spool) perSpool.set(x.spoolId, (perSpool.get(x.spoolId) ?? 0) + x.need)
+  const missingFilament = plan.some((x) => !x.spool)
+  const totalCost = plan.every((x) => x.cost !== null) ? plan.reduce((t, x) => t + (x.cost ?? 0), 0) : null
+
+  const customSpool = byId.get(spoolId)
+  const customGrams = Number(grams)
+  const customAfter =
+    customSpool && Number.isFinite(customGrams) && customGrams > 0 ? customSpool.available_grams - customGrams : NaN
+
+  function selectModel(id: string) {
+    setModelId(id)
+    setOverrides({})
+    setMessage(null)
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!spool) return setMessage({ kind: 'error', text: 'Add a spool first.' })
     setMessage(null)
 
     if (model) {
       if (!qtyOk) return setMessage({ kind: 'error', text: 'Quantity must be a whole number, 1 or more.' })
-    } else {
-      const amount = Number(grams)
-      if (grams.trim() === '' || !Number.isFinite(amount) || amount <= 0)
-        return setMessage({ kind: 'error', text: 'Grams to reserve must be greater than 0.' })
-      if (!jobName.trim()) return setMessage({ kind: 'error', text: 'Give the print job a name.' })
+      if (missingFilament) return setMessage({ kind: 'error', text: 'Choose a filament for every part.' })
+      setBusy(true)
+      try {
+        const map: Record<string, string> = {}
+        for (const x of plan) map[x.part.id] = x.spoolId
+        const r = await reserveModel(model.id, qty, map)
+        setMessage({
+          kind: 'ok',
+          text: `Reserved ${fmt(r.grams)} g for “${r.job_name}”${r.cost_paid !== null ? ` · filament cost ${eur(r.cost_paid)}` : ''}.`,
+        })
+        setQuantity('1')
+        setOverrides({})
+      } catch (err) {
+        setMessage({ kind: 'error', text: (err as Error).message })
+      } finally {
+        setBusy(false)
+        await onReserved()
+      }
+      return
     }
 
+    if (!customSpool) return setMessage({ kind: 'error', text: 'Add a spool first.' })
+    if (grams.trim() === '' || !Number.isFinite(customGrams) || customGrams <= 0)
+      return setMessage({ kind: 'error', text: 'Grams to reserve must be greater than 0.' })
+    if (!jobName.trim()) return setMessage({ kind: 'error', text: 'Give the print job a name.' })
     setBusy(true)
     try {
-      const r = model
-        ? await reserveProduct(model.id, qty, spool.id)
-        : await reserveFilament(spool.id, Number(grams), jobName.trim())
+      const r = await reserveFilament(customSpool.id, customGrams, jobName.trim())
       setMessage({
         kind: 'ok',
-        text: `Reserved ${fmt(r.grams)} g of ${spool.brand} ${spool.color} for “${r.job_name}”.`,
+        text: `Reserved ${fmt(r.grams)} g of ${customSpool.brand} ${customSpool.color} for “${r.job_name}”.`,
       })
       setGrams('')
       setJobName('')
-      setQuantity('1')
     } catch (err) {
       const text =
         err instanceof InventoryError && err.code === 'insufficient_filament'
-          ? `${err.message} ${otherSpools(spools, spool.id, needed)}`
+          ? `${err.message} ${otherSpools(spools, customSpool.id, customGrams)}`
           : (err as Error).message
       setMessage({ kind: 'error', text })
     } finally {
@@ -85,7 +124,7 @@ export function ReserveForm({ spools, products, onReserved, onAddModel }: Props)
     <form onSubmit={submit} className="form">
       <label>
         What are you printing?
-        <select value={chosenId} onChange={(e) => setModelId(e.target.value)}>
+        <select value={chosenId} onChange={(e) => selectModel(e.target.value)}>
           {products.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} — {fmt(p.grams_per_unit)} g per print
@@ -100,22 +139,66 @@ export function ReserveForm({ spools, products, onReserved, onAddModel }: Props)
           <button type="button" className="link" onClick={onAddModel}>
             Models
           </button>{' '}
-          and the grams are worked out for you.
+          and the grams and cost are worked out for you.
         </p>
       )}
 
       {model ? (
-        <label>
-          Quantity
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-          />
-        </label>
+        <>
+          <label>
+            Quantity
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+            />
+          </label>
+
+          {plan.map((x) => (
+            <label key={x.part.id}>
+              {plan.length > 1 ? `${x.part.label} filament (${fmt(x.part.grams)} g each)` : 'Filament'}
+              <SpoolSelect
+                spools={spools}
+                value={x.spoolId}
+                onChange={(id) => setOverrides((o) => ({ ...o, [x.part.id]: id }))}
+                ariaLabel={`${x.part.label} filament`}
+              />
+            </label>
+          ))}
+
+          {qtyOk && plan.length > 0 && (
+            <div className="calc-block">
+              {plan.map((x) => {
+                const after = x.spool ? x.spool.available_grams - (perSpool.get(x.spoolId) ?? 0) : NaN
+                return (
+                  <p key={x.part.id} className={`calc ${after < 0 ? 'short' : ''}`}>
+                    {plan.length > 1 && <span className="calc-label">{x.part.label}: </span>}
+                    {qty} × {fmt(x.part.grams)} g = <strong>{fmt(x.need)} g</strong>
+                    {x.spool ? (
+                      <>
+                        {' '}
+                        {x.spool.color}
+                        {after >= 0 ? ` · ${fmt(after)} g left` : ` · short by ${fmt(-after)} g`}
+                        {x.cost !== null && ` · ${eur(x.cost)}`}
+                      </>
+                    ) : (
+                      ' · choose a filament'
+                    )}
+                  </p>
+                )
+              })}
+              {totalCost !== null && (
+                <p className="calc total">
+                  Filament cost <strong>{eur(totalCost)}</strong>
+                  {qty > 1 && <span className="muted"> · {eur(totalCost / qty)} each</span>}
+                </p>
+              )}
+            </div>
+          )}
+        </>
       ) : (
         <>
           <label>
@@ -139,29 +222,18 @@ export function ReserveForm({ spools, products, onReserved, onAddModel }: Props)
               maxLength={120}
             />
           </label>
+          <label>
+            Filament
+            <SpoolSelect spools={spools} value={spoolId} onChange={setSpoolId} allowNone={false} />
+          </label>
+          {Number.isFinite(customAfter) && customSpool && (
+            <p className={`calc ${customAfter < 0 ? 'short' : ''}`}>
+              <strong>{fmt(customGrams)} g</strong>
+              {customAfter >= 0 ? ` · ${fmt(customAfter)} g left` : ` · short by ${fmt(-customAfter)} g`}
+              {customSpool.paid_price_per_kg !== null && ` · ${eur(gramsCost(customGrams, customSpool.paid_price_per_kg))}`}
+            </p>
+          )}
         </>
-      )}
-
-      <label>
-        Spool
-        <select value={spoolId} onChange={(e) => setSpoolId(e.target.value)} disabled={!spools.length}>
-          {!spools.length && <option value="">No spools yet</option>}
-          {spools.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.brand} · {s.color} — {fmt(s.available_grams)} g available
-            </option>
-          ))}
-        </select>
-      </label>
-
-      {Number.isFinite(needed) && needed > 0 && spool && (
-        <p className={`calc ${afterwards < 0 ? 'short' : ''}`}>
-          {model && qtyOk ? `${qty} × ${fmt(model.grams_per_unit)} g = ` : ''}
-          <strong>{fmt(needed)} g</strong>
-          {afterwards >= 0
-            ? ` · ${fmt(afterwards)} g available afterwards`
-            : ` · short by ${fmt(-afterwards)} g on this spool`}
-        </p>
       )}
 
       <button type="submit" disabled={busy || !spools.length}>

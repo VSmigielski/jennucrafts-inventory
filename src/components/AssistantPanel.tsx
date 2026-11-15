@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { approveProposal, askAssistant, type Proposal, type Turn } from '../lib/assistant'
-import { fmt } from '../lib/format'
+import { eur, fmt } from '../lib/format'
 
 type Props = { onReserved: () => Promise<void> }
 
@@ -71,7 +71,12 @@ export function AssistantPanel({ onReserved }: Props) {
     setCard(entryIdx, cardIdx, 'approving')
     try {
       const r = await approveProposal(p, runId)
-      setCard(entryIdx, cardIdx, 'approved', `Reserved ${fmt(r.grams)} g for “${r.job_name}”.`)
+      setCard(
+        entryIdx,
+        cardIdx,
+        'approved',
+        `Reserved ${fmt(r.grams)} g for “${r.job_name}”${r.cost_paid !== null ? ` · filament cost ${eur(r.cost_paid)}` : ''}.`,
+      )
       await onReserved()
     } catch (err) {
       // e.g. stock changed since the proposal: the database re-checks on approval.
@@ -117,7 +122,7 @@ export function AssistantPanel({ onReserved }: Props) {
                 {e.text && <p>{e.text}</p>}
                 {e.proposals.map((p, j) => (
                   <ProposalCard
-                    key={`${p.model_id}-${p.spool_id}`}
+                    key={`${p.model_id}-${j}`}
                     p={p}
                     state={e.cards[j]}
                     note={e.notes[j]}
@@ -164,27 +169,49 @@ function ProposalCard({
   onDismiss: () => void
 }) {
   if (state === 'dismissed') return <p className="muted small">Proposal dismissed.</p>
+  const multi = p.parts.length > 1
   return (
     <div className={`proposal ${p.fits ? '' : 'short'} ${state === 'approved' ? 'done' : ''}`}>
       <div className="proposal-head">
         <strong>
           {p.quantity}× {p.model_name}
         </strong>
-        <span className="muted">
-          → {p.brand} {p.color}
-        </span>
+        {!multi && p.parts[0] && (
+          <span className="muted">
+            → {p.parts[0].brand} {p.parts[0].color}
+          </span>
+        )}
       </div>
-      <p className="proposal-math">
-        {p.quantity} × {fmt(p.grams_per_unit)} g = <strong>{fmt(p.grams_needed)} g</strong>
-        <span className="muted">
-          {' '}
-          · {fmt(p.remaining_grams)} g remaining, {fmt(p.reserved_grams)} g reserved
-        </span>
-      </p>
-      <p className={`proposal-result ${p.fits ? 'ok' : 'bad'}`}>
-        {p.fits
-          ? `${fmt(p.available_after)} g available after`
-          : `Short by ${fmt(p.missing_grams)} g on this spool (${fmt(p.available_grams)} g available)`}
+      {p.parts.map((x) => (
+        <div key={x.part_id} className="proposal-part">
+          <p className="proposal-math">
+            {multi && (
+              <span className="calc-label">
+                {x.label} → {x.brand} {x.color}:{' '}
+              </span>
+            )}
+            {p.quantity} × {fmt(x.grams_per_unit)} g = <strong>{fmt(x.grams_needed)} g</strong>
+            <span className="muted">
+              {' '}
+              · {fmt(x.remaining_grams)} g remaining, {fmt(x.reserved_grams)} g reserved
+            </span>
+          </p>
+          <p className={`proposal-result ${x.fits ? 'ok' : 'bad'}`}>
+            {x.fits
+              ? `${fmt(x.available_after)} g available after`
+              : `Short by ${fmt(x.missing_grams)} g on this spool (${fmt(x.available_grams)} g available)`}
+          </p>
+        </div>
+      ))}
+      <p className="proposal-cost">
+        {p.cost_paid !== null ? (
+          <>
+            Filament cost (COGS) <strong>{eur(p.cost_paid)}</strong>
+            {p.quantity > 1 && <span className="muted"> · {eur(p.cost_paid / p.quantity)} each</span>}
+          </>
+        ) : (
+          <span className="muted">Filament cost unknown — add a paid price to the spool.</span>
+        )}
       </p>
       {state === 'approved' ? (
         <p className="note ok">✓ {note}</p>

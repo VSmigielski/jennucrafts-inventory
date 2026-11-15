@@ -4,6 +4,12 @@ A single-page React + TypeScript app on Supabase for tracking PLA spools and res
 
 - **Add a spool:** brand, color, grams. Each brand + color is one total: adding Elegoo Black again adds the grams to the existing Elegoo Black row (spools of the same brand and color are interchangeable).
 - **Edit and search spools:** search by brand or color; *Edit* on a row changes its brand, color or remaining grams (never below what's reserved, never into a duplicate brand + color).
+- **Prices:** each spool row has a regular and a paid price per kg; restocking averages them by weight, and every
+  purchase is logged (`stock_purchases`). The Spools tab shows the discount and the stock value.
+- **COGS:** a model can use several filaments (parts with grams + a default filament). Filament cost per print is
+  Σ grams × paid price / 1000 (`model_costs`). Reserving a model reserves every part in one transaction
+  (`reserve_model`, spools locked in a fixed order so concurrent orders can't deadlock) and stores the cost on each
+  reservation. Parts can be switched to another filament per order.
 - **Models:** the things you print, with grams per print from Elegoo Slicer. Reserving by model + quantity lets the server work out the grams. Each model can hold a photo (shown as a thumbnail) and its 3MF / STL files, stored in a private Supabase Storage bucket (`model-files`, 50 MB per file).
 - **After printing:** *Printed* records the actual grams used, deducts them and closes the reservation; *Failed* deducts the grams but keeps the reservation open for a reprint; *Cancel* frees the grams. Every attempt is kept in a print log.
 - **Assistant:** ask in plain English ("Can I print three black card stands?"). It looks up the model and spools, shows a proposal card with the numbers, and reserves only when you click **Approve**.
@@ -36,6 +42,8 @@ Files:
 | `supabase/migrations/20261111230000_products.sql` | Models (`products`) with grams per print; `reserve_product` |
 | `supabase/migrations/20261111240000_model_files.sql` | Private `model-files` bucket, `model_files` table, storage access rules |
 | `supabase/migrations/20261112000000_assistant.sql` | Read-only `propose_reservation`, `assistant_runs` log |
+| `supabase/migrations/20261115000000_spool_prices.sql` | Regular / paid price per kg, weighted average on restock, `stock_purchases` |
+| `supabase/migrations/20261115010000_model_parts_cogs.sql` | Model filament parts, `model_costs`, `propose_model`, `reserve_model`, `create_model` |
 | `supabase/functions/assistant/index.ts` | Edge Function: Claude with read-only tools |
 | `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
 | `src/lib/inventory.ts` | Data access: list stock, add spool, call `reserve_filament`, turn errors into readable messages |
@@ -112,9 +120,9 @@ Browser ──"Can I print three black card stands?"──▶ Edge Function `ass
                                                                                        as the Reserve button)
 ```
 
-- **The model never writes and never does arithmetic.** Its tools are read-only; `propose_reservation` computes
-  quantity × grams per print and whether it fits. Nothing changes until a person clicks **Approve**.
-- **One source of truth.** Approve calls `reserve_product`, the same transactional function as the form, so stock is
+- **The model never writes and never does arithmetic.** Its tools are read-only; `propose_model` computes
+  quantity × grams per part, whether it fits and the filament cost. Nothing changes until a person clicks **Approve**.
+- **One source of truth.** Approve calls `reserve_model`, the same transactional function as the form, so stock is
   re-checked under a row lock and overbooking is impossible even if stock changed since the proposal.
 - **Runs as the user.** The function forwards the user's JWT, so row-level security and the owner list apply.
 - **Logged.** Every request is stored in `assistant_runs` (prompt, tool calls, proposals, tokens, and the reservation
