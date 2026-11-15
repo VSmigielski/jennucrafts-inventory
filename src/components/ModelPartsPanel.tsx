@@ -8,9 +8,11 @@ import {
   type SpoolStock,
 } from '../lib/inventory'
 import { eur, fmt, gramsCost } from '../lib/format'
+import { ColorCostTable } from './ColorCostTable'
 
 type Props = {
   productId: string
+  modelName: string
   parts: ModelPart[]
   cost: ModelCost | undefined
   spools: SpoolStock[]
@@ -18,9 +20,10 @@ type Props = {
 }
 
 /** The filaments a model uses, with grams per print, default filament and cost. */
-export function ModelPartsPanel({ productId, parts, cost, spools, onChanged }: Props) {
+export function ModelPartsPanel({ productId, modelName, parts, cost, spools, onChanged }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [showColors, setShowColors] = useState(false)
   const byId = new Map(spools.map((s) => [s.id, s]))
 
   return (
@@ -88,11 +91,22 @@ export function ModelPartsPanel({ productId, parts, cost, spools, onChanged }: P
           )}
         </tbody>
       </table>
-      {!adding && (
-        <button type="button" className="ghost add-part" onClick={() => setAdding(true)}>
-          + Add another filament
+      <div className="parts-actions">
+        {!adding && (
+          <button type="button" className="ghost" onClick={() => setAdding(true)}>
+            + Add another filament
+          </button>
+        )}
+        <button
+          type="button"
+          className={`ghost ${showColors ? 'pressed' : ''}`}
+          onClick={() => setShowColors((v) => !v)}
+          aria-expanded={showColors}
+        >
+          Cost by color
         </button>
-      )}
+      </div>
+      {showColors && <ColorCostTable modelName={modelName} parts={parts} spools={spools} />}
     </div>
   )
 }

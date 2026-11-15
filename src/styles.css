@@ -294,7 +294,6 @@ tfoot td { border-bottom: 0; border-top: 2px solid var(--line); padding-top: 0.6
 table.parts-table { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
 table.parts-table th, table.parts-table td { padding: 0.4rem 0.6rem; }
 table.parts-table select { max-width: 100%; }
-button.add-part { margin-top: 0.5rem; }
 .calc-block { display: grid; gap: 0.3rem; }
 .calc-label { font-weight: 600; }
 .calc.total { background: #fff; border: 1px solid var(--line); }
@@ -302,3 +301,14 @@ button.add-part { margin-top: 0.5rem; }
 .proposal-cost { font-size: 0.875rem; border-top: 1px dashed var(--line); padding-top: 0.35rem; }
 button.link.small { font-size: 0.78rem; display: block; margin-left: auto; margin-top: 0.15rem; }
 button.link.cost-missing { color: var(--reserved); }
+
+/* Cost by color */
+.parts-actions { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
+.color-costs { margin-top: 0.75rem; display: grid; gap: 0.5rem; }
+.color-costs p { margin: 0; }
+.color-costs-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; }
+.color-costs-controls button { margin-left: auto; }
+.inline-label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+.inline-label select { padding: 0.35rem 0.5rem; }
+label.check { display: flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+label.check input { width: auto; }

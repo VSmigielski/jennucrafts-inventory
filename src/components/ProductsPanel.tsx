@@ -178,6 +178,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
                           {p.notes && <p className="model-notes">{p.notes}</p>}
                           <ModelPartsPanel
                             productId={p.id}
+                            modelName={p.name}
                             parts={partsFor(p.id)}
                             cost={costFor(p.id)}
                             spools={spools}
