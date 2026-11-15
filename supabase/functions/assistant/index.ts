@@ -4,7 +4,7 @@
 // a reservation *proposal*. Claude can only call read-only tools; it never
 // writes data and never does the arithmetic — the database does. The app shows
 // the proposal, and only when the user clicks Approve does it call
-// reserve_product (the same transactional function as the Reserve button).
+// reserve_model (the same transactional function as the Reserve button).
 //
 // Runs as the signed-in user: every database call carries their JWT, so the
 // same access rules (private.app_users) apply as in the app.
