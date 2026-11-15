@@ -7,7 +7,7 @@ import {
   type Product,
   type SpoolStock,
 } from '../lib/inventory'
-import { eur, fmt, gramsCost } from '../lib/format'
+import { eur, fmt, formatDuration, gramsCost } from '../lib/format'
 import { SpoolSelect } from './ModelPartsPanel'
 
 type Props = {
@@ -190,6 +190,12 @@ export function ReserveForm({ spools, products, parts, onReserved, onAddModel }:
                   </p>
                 )
               })}
+              {model.print_minutes && (
+                <p className="calc total">
+                  Print time <strong>{formatDuration(model.print_minutes * qty)}</strong>
+                  {qty > 1 && <span className="muted"> · {formatDuration(model.print_minutes)} each, one after another</span>}
+                </p>
+              )}
               {totalCost !== null && (
                 <p className="calc total">
                   Filament cost <strong>{eur(totalCost)}</strong>

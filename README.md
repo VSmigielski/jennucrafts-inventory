@@ -10,6 +10,8 @@ A single-page React + TypeScript app on Supabase for tracking PLA spools and res
   Σ grams × paid price / 1000 (`model_costs`). Reserving a model reserves every part in one transaction
   (`reserve_model`, spools locked in a fixed order so concurrent orders can't deadlock) and stores the cost on each
   reservation. Parts can be switched to another filament per order.
+- **Print time:** each model can store the slicer's print-time estimate (type `1h25m`, `1:25` or `85`); the reserve
+  form, cost-by-color table and assistant show the total for an order (items printed one after another).
 - **Models:** the things you print, with grams per print from Elegoo Slicer. Reserving by model + quantity lets the server work out the grams. Each model can hold a photo (shown as a thumbnail) and its 3MF / STL files, stored in a private Supabase Storage bucket (`model-files`, 50 MB per file).
 - **After printing:** *Printed* records the actual grams used, deducts them and closes the reservation; *Failed* deducts the grams but keeps the reservation open for a reprint; *Cancel* frees the grams. Every attempt is kept in a print log.
 - **Assistant:** ask in plain English ("Can I print three black card stands?"). It looks up the model and spools, shows a proposal card with the numbers, and reserves only when you click **Approve**.
@@ -44,6 +46,7 @@ Files:
 | `supabase/migrations/20261112000000_assistant.sql` | Read-only `propose_reservation`, `assistant_runs` log |
 | `supabase/migrations/20261115000000_spool_prices.sql` | Regular / paid price per kg, weighted average on restock, `stock_purchases` |
 | `supabase/migrations/20261115010000_model_parts_cogs.sql` | Model filament parts, `model_costs`, `propose_model`, `reserve_model`, `create_model` |
+| `supabase/migrations/20261115020000_print_time.sql` | Print time per model (slicer estimate); `propose_model` returns per-item and total time |
 | `supabase/functions/assistant/index.ts` | Edge Function: Claude with read-only tools |
 | `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
 | `src/lib/inventory.ts` | Data access: list stock, add spool, call `reserve_filament`, turn errors into readable messages |

@@ -13,6 +13,7 @@ import { ColorCostTable } from './ColorCostTable'
 type Props = {
   productId: string
   modelName: string
+  printMinutes: number | null
   parts: ModelPart[]
   cost: ModelCost | undefined
   spools: SpoolStock[]
@@ -20,7 +21,7 @@ type Props = {
 }
 
 /** The filaments a model uses, with grams per print, default filament and cost. */
-export function ModelPartsPanel({ productId, modelName, parts, cost, spools, onChanged }: Props) {
+export function ModelPartsPanel({ productId, modelName, printMinutes, parts, cost, spools, onChanged }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [showColors, setShowColors] = useState(false)
@@ -106,7 +107,7 @@ export function ModelPartsPanel({ productId, modelName, parts, cost, spools, onC
           Cost by color
         </button>
       </div>
-      {showColors && <ColorCostTable modelName={modelName} parts={parts} spools={spools} />}
+      {showColors && <ColorCostTable modelName={modelName} parts={parts} spools={spools} printMinutes={printMinutes} />}
     </div>
   )
 }

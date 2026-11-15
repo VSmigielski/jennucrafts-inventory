@@ -39,6 +39,7 @@ Rules:
   - Among spools matching a color (and brand, if given), prefer the one with the most available grams.
 - Then call propose_reservation. If something is short, still propose so the user sees how many grams are missing, and mention spools (any color) that have enough, using find_spools.
 - If the user asks about cost, price or COGS, give the filament cost from propose_reservation (cost_paid) and say it's filament only. Never quote a selling price.
+- If the user asks how long it takes, use print_minutes (slicer estimate per item, from find_models / propose_reservation). The total for several items assumes printing them one after another; say so. If there's no print time saved, say so.
 - If the model is unclear (several similar names) or not found, or no color was given and spools of several colors would work, ask one short question instead of guessing. If the model isn't found, list the closest model names you saw.
 - Quantity: use what the user said; words like "three" mean 3. Default to 1 only if they clearly mean one.
 - Nothing is reserved until the user clicks Approve on the card. Never say something is reserved or booked.
@@ -49,7 +50,7 @@ const TOOLS = [
   {
     name: 'find_models',
     description:
-      'Search saved models (things the shop prints) by name or notes. Returns id, name, total grams per print, notes, filament COGS per print (null if a price is missing) and its parts: part_id, label, grams per print and default filament (spool id, brand, color). Call with an empty query to list all models.',
+      'Search saved models (things the shop prints) by name or notes. Returns id, name, total grams per print, print_minutes (slicer estimate per item, may be null), notes, filament COGS per print (null if a price is missing) and its parts: part_id, label, grams per print and default filament (spool id, brand, color). Call with an empty query to list all models.',
     input_schema: {
       type: 'object',
       properties: { query: { type: 'string', description: 'Words to match, e.g. "card stand". Empty = all.' } },
@@ -71,7 +72,7 @@ const TOOLS = [
   {
     name: 'propose_reservation',
     description:
-      'Read-only. For quantity × model, per part: grams needed, the spool used, availability before/after, missing grams and filament cost; plus total cost. Parts use their default filament unless overridden in "spools". Reserves nothing. The result is shown to the user as a card they can approve.',
+      'Read-only. For quantity × model, per part: grams needed, the spool used, availability before/after, missing grams and filament cost; plus total cost and print time (per item and total). Parts use their default filament unless overridden in "spools". Reserves nothing. The result is shown to the user as a card they can approve.',
     input_schema: {
       type: 'object',
       properties: {
@@ -97,7 +98,7 @@ const words = (s?: string) => (s ?? '').toLowerCase().split(/\s+/).filter(Boolea
 async function runTool(db: SupabaseClient, name: string, input: Record<string, unknown>) {
   if (name === 'find_models') {
     const [{ data, error }, partsRes, costsRes, spoolsRes] = await Promise.all([
-      db.from('products').select('id, name, grams_per_unit, notes').order('name'),
+      db.from('products').select('id, name, grams_per_unit, print_minutes, notes').order('name'),
       db.from('model_parts').select('id, product_id, label, grams, default_spool_id, position').order('position'),
       db.from('model_costs').select('product_id, cost_paid'),
       db.from('spools').select('id, brand, color'),

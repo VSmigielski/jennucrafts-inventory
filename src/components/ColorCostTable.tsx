@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { ModelPart, SpoolStock } from '../lib/inventory'
-import { eur, fmt, gramsCost } from '../lib/format'
+import { eur, fmt, formatDuration, gramsCost } from '../lib/format'
 
-type Props = { modelName: string; parts: ModelPart[]; spools: SpoolStock[] }
+type Props = { modelName: string; parts: ModelPart[]; spools: SpoolStock[]; printMinutes: number | null }
 
 type Row = {
   spool: SpoolStock
@@ -16,7 +16,7 @@ type Row = {
  * variations. One part changes color; the other parts keep their default
  * filament. Worked out from current stock and paid prices (nothing is saved).
  */
-export function ColorCostTable({ modelName, parts, spools }: Props) {
+export function ColorCostTable({ modelName, parts, spools, printMinutes }: Props) {
   // Default to the heaviest part: usually the one that defines the item's color.
   const heaviest = [...parts].sort((a, b) => b.grams - a.grams)[0]
   const [varyId, setVaryId] = useState(heaviest?.id ?? '')
@@ -71,7 +71,7 @@ export function ColorCostTable({ modelName, parts, spools }: Props) {
 
   async function copy() {
     const lines = [
-      `${modelName}\tFilament cost per item\tCan print now`,
+      `${modelName}${printMinutes ? ` (${formatDuration(printMinutes)} per item)` : ''}\tFilament cost per item\tCan print now`,
       ...rows.map((r) => `${r.spool.brand} ${r.spool.color}\t${r.cost !== null ? eur(r.cost) : 'no price'}\t${r.canPrint}`),
     ]
     try {
@@ -153,7 +153,8 @@ export function ColorCostTable({ modelName, parts, spools }: Props) {
         </table>
       )}
       <p className="muted small">
-        Filament only, from current stock and paid prices; Etsy fees, packaging and print time aren’t included.
+        {printMinutes ? `Print time ${formatDuration(printMinutes)} per item (any color). ` : ''}
+        Costs are filament only, from current stock and paid prices (no Etsy fees, packaging or machine time).
         {unpriced > 0 && ` ${unpriced} color${unpriced > 1 ? 's have' : ' has'} no paid price yet (Spools → Edit).`}
       </p>
     </div>

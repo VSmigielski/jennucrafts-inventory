@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { approveProposal, askAssistant, type Proposal, type Turn } from '../lib/assistant'
-import { eur, fmt } from '../lib/format'
+import { eur, fmt, formatDuration } from '../lib/format'
 
 type Props = { onReserved: () => Promise<void> }
 
@@ -203,6 +203,14 @@ function ProposalCard({
           </p>
         </div>
       ))}
+      {p.print_minutes_total !== null && (
+        <p className="proposal-cost">
+          Print time <strong>{formatDuration(p.print_minutes_total)}</strong>
+          {p.quantity > 1 && p.print_minutes_per_unit !== null && (
+            <span className="muted"> · {formatDuration(p.print_minutes_per_unit)} each</span>
+          )}
+        </p>
+      )}
       <p className="proposal-cost">
         {p.cost_paid !== null ? (
           <>

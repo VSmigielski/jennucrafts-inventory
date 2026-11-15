@@ -28,6 +28,8 @@ export type Proposal = {
   quantity: number
   grams_per_unit: number
   grams_needed: number
+  print_minutes_per_unit: number | null
+  print_minutes_total: number | null
   parts: ProposalPart[]
   fits: boolean
   cost_paid: number | null
@@ -50,6 +52,8 @@ const toNumbers = (p: Proposal): Proposal => ({
   grams_per_unit: n(p.grams_per_unit),
   grams_needed: n(p.grams_needed),
   cost_paid: nOrNull(p.cost_paid),
+  print_minutes_per_unit: nOrNull(p.print_minutes_per_unit),
+  print_minutes_total: nOrNull(p.print_minutes_total),
   parts: (p.parts ?? []).map((x) => ({
     ...x,
     grams_per_unit: n(x.grams_per_unit),

@@ -19,7 +19,7 @@ import {
 import { deleteModelFiles, listModelFiles, signedUrls, type ModelFile } from '../lib/modelFiles'
 import { ModelFilesPanel } from './ModelFilesPanel'
 import { ModelPartsPanel, SpoolSelect } from './ModelPartsPanel'
-import { eur, fmt } from '../lib/format'
+import { durationInput, eur, fmt, formatDuration, parseDuration } from '../lib/format'
 
 type Props = {
   products: Product[]
@@ -29,7 +29,7 @@ type Props = {
   onChanged: () => Promise<void>
 }
 
-const COLS = 5
+const COLS = 6
 
 /**
  * Models you print (stored as "products"), with grams per print from Elegoo Slicer.
@@ -131,6 +131,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
                 </th>
                 <th scope="col">Model</th>
                 <th scope="col" className="num">Grams per print</th>
+                <th scope="col" className="num">Print time</th>
                 <th scope="col" className="num">COGS</th>
                 <th scope="col" className="actions">
                   <span className="sr-only">Actions</span>
@@ -179,6 +180,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
                           <ModelPartsPanel
                             productId={p.id}
                             modelName={p.name}
+                            printMinutes={p.print_minutes}
                             parts={partsFor(p.id)}
                             cost={costFor(p.id)}
                             spools={spools}
@@ -208,6 +210,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
 function AddProductForm({ spools, onAdded }: { spools: SpoolStock[]; onAdded: (id: string) => Promise<void> }) {
   const [name, setName] = useState('')
   const [grams, setGrams] = useState('')
+  const [time, setTime] = useState('')
   const [spoolId, setSpoolId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -217,12 +220,16 @@ function AddProductForm({ spools, onAdded }: { spools: SpoolStock[]; onAdded: (i
     const g = Number(grams)
     if (!name.trim()) return setError('Give the model a name.')
     if (grams.trim() === '' || !Number.isFinite(g) || g <= 0) return setError('Grams per print must be greater than 0.')
+    const minutes = parseDuration(time)
+    if (minutes !== null && !(minutes > 0)) return setError('Print time looks off; try e.g. 1h25m, 1:25 or 85.')
     setBusy(true)
     setError(null)
     try {
       const id = await createModel({ name: name.trim(), grams: g, default_spool_id: spoolId || null })
+      if (minutes !== null) await updateProduct(id, { print_minutes: minutes })
       setName('')
       setGrams('')
+      setTime('')
       setSpoolId('')
       await onAdded(id)
     } catch (err) {
@@ -255,6 +262,10 @@ function AddProductForm({ spools, onAdded }: { spools: SpoolStock[]; onAdded: (i
           onChange={(e) => setGrams(e.target.value)}
           placeholder="from Elegoo Slicer"
         />
+      </label>
+      <label>
+        Print time
+        <input value={time} onChange={(e) => setTime(e.target.value)} placeholder="e.g. 1h25m" />
       </label>
       <label>
         Default filament
@@ -377,6 +388,9 @@ function ProductRow({
           {partCount > 1 && <span className="file-counts">{partCount} filaments</span>}
         </td>
         <td className="num">
+          {p.print_minutes ? formatDuration(p.print_minutes) : <span className="muted">—</span>}
+        </td>
+        <td className="num">
           <ModelCogs cost={cost} onSetUp={() => !open && onToggle()} />
         </td>
         <td className="actions">
@@ -437,6 +451,7 @@ function EditProductRow({
 }) {
   const [name, setName] = useState(p.name)
   const [notes, setNotes] = useState(p.notes ?? '')
+  const [time, setTime] = useState(durationInput(p.print_minutes))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const formId = `product-${p.id}`
@@ -444,10 +459,12 @@ function EditProductRow({
   async function save(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) return setError('Give the model a name.')
+    const minutes = parseDuration(time)
+    if (minutes !== null && !(minutes > 0)) return setError('Print time looks off; try e.g. 1h25m, 1:25 or 85.')
     setBusy(true)
     setError(null)
     try {
-      await updateProduct(p.id, { name: name.trim(), notes: notes.trim() || null })
+      await updateProduct(p.id, { name: name.trim(), notes: notes.trim() || null, print_minutes: minutes })
       await onSaved()
     } catch (err) {
       setError((err as Error).message)
@@ -494,6 +511,16 @@ function EditProductRow({
           <button type="button" className="link small" onClick={onOpenFilaments}>
             Edit grams &amp; filaments
           </button>
+        </td>
+        <td className="num">
+          <input
+            form={formId}
+            aria-label="Print time"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            placeholder="1h25m"
+            className="num-input price-input"
+          />
         </td>
         <td />
         <td className="actions">

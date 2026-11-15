@@ -55,6 +55,8 @@ export type Product = {
   id: string
   name: string
   grams_per_unit: number
+  /** Slicer estimate per item, in minutes. */
+  print_minutes: number | null
   notes: string | null
   created_at: string
 }
@@ -187,8 +189,11 @@ export async function createModel(p: {
   return data as string
 }
 
-/** Name and notes; grams come from the model's filament parts. */
-export async function updateProduct(id: string, p: { name: string; notes?: string | null }): Promise<void> {
+/** Name, notes and print time; grams come from the model's filament parts. */
+export async function updateProduct(
+  id: string,
+  p: { name?: string; notes?: string | null; print_minutes?: number | null },
+): Promise<void> {
   const { error } = await supabase.from('products').update(p).eq('id', id)
   if (error) throw toFriendlyError(error, p.name)
 }
