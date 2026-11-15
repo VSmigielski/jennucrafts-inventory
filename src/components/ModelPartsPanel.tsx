@@ -27,7 +27,13 @@ export function ModelPartsPanel({ productId, parts, cost, spools, onChanged }: P
     <div className="parts">
       <div className="parts-head">
         <h3>Filaments per print</h3>
-        <CostSummary cost={cost} />
+        <CostSummary
+          cost={cost}
+          noFilament={parts.filter((p) => !p.default_spool_id).length}
+          noPrice={
+            parts.filter((p) => p.default_spool_id && byId.get(p.default_spool_id)?.paid_price_per_kg == null).length
+          }
+        />
       </div>
       <table className="parts-table">
         <thead>
@@ -91,14 +97,14 @@ export function ModelPartsPanel({ productId, parts, cost, spools, onChanged }: P
   )
 }
 
-function CostSummary({ cost }: { cost: ModelCost | undefined }) {
+function CostSummary({ cost, noFilament, noPrice }: { cost: ModelCost | undefined; noFilament: number; noPrice: number }) {
   if (!cost) return null
   if (cost.cost_paid === null) {
-    return (
-      <span className="cost-missing">
-        COGS needs a paid price for {cost.parts_without_price} filament{cost.parts_without_price > 1 ? 's' : ''}
-      </span>
-    )
+    const todo = [
+      noFilament && `choose a default filament (Edit on the part below)`,
+      noPrice && `add a paid price to ${noPrice > 1 ? 'those filaments' : 'that filament'} in the Spools tab`,
+    ].filter(Boolean)
+    return <span className="cost-missing">For COGS: {todo.join(', then ')}.</span>
   }
   return (
     <span className="cost">

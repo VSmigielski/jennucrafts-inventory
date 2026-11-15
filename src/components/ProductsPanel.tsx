@@ -149,6 +149,10 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
                       <EditProductRow
                         product={p}
                         thumb={thumb}
+                        onOpenFilaments={() => {
+                          setEditingId(null)
+                          setOpenId(p.id)
+                        }}
                         onCancel={() => setEditingId(null)}
                         onSaved={async () => {
                           setEditingId(null)
@@ -289,9 +293,14 @@ function FileCounts({ files }: { files: ModelFile[] }) {
   return <span className="file-counts">{parts.map(([c, l]) => `${c} ${l}`).join(' · ')}</span>
 }
 
-function ModelCogs({ cost }: { cost: ModelCost | undefined }) {
+function ModelCogs({ cost, onSetUp }: { cost: ModelCost | undefined; onSetUp: () => void }) {
   if (!cost) return <span className="muted">—</span>
-  if (cost.cost_paid === null) return <span className="cost-missing">needs price</span>
+  if (cost.cost_paid === null)
+    return (
+      <button type="button" className="link cost-missing" onClick={onSetUp}>
+        set up filaments
+      </button>
+    )
   return <span className="cost">{eur(cost.cost_paid)}</span>
 }
 
@@ -367,7 +376,7 @@ function ProductRow({
           {partCount > 1 && <span className="file-counts">{partCount} filaments</span>}
         </td>
         <td className="num">
-          <ModelCogs cost={cost} />
+          <ModelCogs cost={cost} onSetUp={() => !open && onToggle()} />
         </td>
         <td className="actions">
           {confirming ? (
@@ -415,11 +424,13 @@ function ProductRow({
 function EditProductRow({
   product: p,
   thumb,
+  onOpenFilaments,
   onCancel,
   onSaved,
 }: {
   product: Product
   thumb?: string
+  onOpenFilaments: () => void
   onCancel: () => void
   onSaved: () => Promise<void>
 }) {
@@ -479,7 +490,9 @@ function EditProductRow({
         </td>
         <td className="num muted small">
           {fmt(p.grams_per_unit)} g
-          <span className="file-counts">edit grams under Filaments</span>
+          <button type="button" className="link small" onClick={onOpenFilaments}>
+            Edit grams &amp; filaments
+          </button>
         </td>
         <td />
         <td className="actions">
