@@ -1,8 +1,14 @@
 import { useState } from 'react'
-import type { ModelPart, SpoolStock } from '../lib/inventory'
+import type { ModelPart, ModelPlate, SpoolStock } from '../lib/inventory'
 import { eur, fmt, formatDuration, gramsCost } from '../lib/format'
 
-type Props = { modelName: string; parts: ModelPart[]; spools: SpoolStock[]; printMinutes: number | null }
+type Props = {
+  modelName: string
+  parts: ModelPart[]
+  plates: ModelPlate[]
+  spools: SpoolStock[]
+  printMinutes: number | null
+}
 
 type Row = {
   spool: SpoolStock
@@ -16,7 +22,8 @@ type Row = {
  * variations. One part changes color; the other parts keep their default
  * filament. Worked out from current stock and paid prices (nothing is saved).
  */
-export function ColorCostTable({ modelName, parts, spools, printMinutes }: Props) {
+export function ColorCostTable({ modelName, parts, plates, spools, printMinutes }: Props) {
+  const plateName = (id: string) => (plates.length > 1 ? `${plates.find((pl) => pl.id === id)?.name ?? ''} · ` : '')
   // Default to the heaviest part: usually the one that defines the item's color.
   const heaviest = [...parts].sort((a, b) => b.grams - a.grams)[0]
   const [varyId, setVaryId] = useState(heaviest?.id ?? '')
@@ -92,6 +99,7 @@ export function ColorCostTable({ modelName, parts, spools, printMinutes }: Props
             <select value={vary.id} onChange={(e) => setVaryId(e.target.value)}>
               {parts.map((p) => (
                 <option key={p.id} value={p.id}>
+                  {plateName(p.plate_id)}
                   {p.label} ({fmt(p.grams)} g)
                 </option>
               ))}
@@ -113,7 +121,7 @@ export function ColorCostTable({ modelName, parts, spools, printMinutes }: Props
           {fixed
             .map((p) => {
               const s = p.default_spool_id ? byId.get(p.default_spool_id) : undefined
-              return `${p.label} ${fmt(p.grams)} g ${s ? `${s.color}` : '(no filament chosen)'}`
+              return `${plateName(p.plate_id)}${p.label} ${fmt(p.grams)} g ${s ? `${s.color}` : '(no filament chosen)'}`
             })
             .join(', ')}
           .{fixedMissing.length > 0 && ' Give those a default filament with a paid price to see costs.'}

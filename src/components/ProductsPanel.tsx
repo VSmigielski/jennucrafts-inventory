@@ -10,21 +10,24 @@ import {
 import {
   createModel,
   deleteProduct,
+  setFirstPlateMinutes,
   updateProduct,
   type ModelCost,
   type ModelPart,
+  type ModelPlate,
   type Product,
   type SpoolStock,
 } from '../lib/inventory'
 import { deleteModelFiles, listModelFiles, signedUrls, type ModelFile } from '../lib/modelFiles'
 import { ModelFilesPanel } from './ModelFilesPanel'
 import { ModelPartsPanel, SpoolSelect } from './ModelPartsPanel'
-import { durationInput, eur, fmt, formatDuration, parseDuration } from '../lib/format'
+import { eur, fmt, formatDuration, parseDuration } from '../lib/format'
 
 type Props = {
   products: Product[]
   spools: SpoolStock[]
   parts: ModelPart[]
+  plates: ModelPlate[]
   costs: ModelCost[]
   onChanged: () => Promise<void>
 }
@@ -35,7 +38,7 @@ const COLS = 6
  * Models you print (stored as "products"), with grams per print from Elegoo Slicer.
  * Compact one-line rows; clicking a row expands it to show notes and files.
  */
-export function ProductsPanel({ products, spools, parts, costs, onChanged }: Props) {
+export function ProductsPanel({ products, spools, parts, plates, costs, onChanged }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -62,6 +65,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
 
   const filesFor = (id: string) => files.filter((f) => f.product_id === id)
   const partsFor = (id: string) => parts.filter((p) => p.product_id === id)
+  const platesFor = (id: string) => plates.filter((p) => p.product_id === id)
   const costFor = (id: string) => costs.find((c) => c.product_id === id)
   const toggle = (id: string) => setOpenId((cur) => (cur === id ? null : id))
 
@@ -166,6 +170,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
                         thumb={thumb}
                         cost={costFor(p.id)}
                         partCount={partsFor(p.id).length}
+                        plateCount={platesFor(p.id).length}
                         files={own}
                         open={open}
                         onToggle={() => toggle(p.id)}
@@ -181,6 +186,7 @@ export function ProductsPanel({ products, spools, parts, costs, onChanged }: Pro
                             productId={p.id}
                             modelName={p.name}
                             printMinutes={p.print_minutes}
+                            plates={platesFor(p.id)}
                             parts={partsFor(p.id)}
                             cost={costFor(p.id)}
                             spools={spools}
@@ -226,7 +232,7 @@ function AddProductForm({ spools, onAdded }: { spools: SpoolStock[]; onAdded: (i
     setError(null)
     try {
       const id = await createModel({ name: name.trim(), grams: g, default_spool_id: spoolId || null })
-      if (minutes !== null) await updateProduct(id, { print_minutes: minutes })
+      if (minutes !== null) await setFirstPlateMinutes(id, minutes)
       setName('')
       setGrams('')
       setTime('')
@@ -321,6 +327,7 @@ function ProductRow({
   thumb,
   cost,
   partCount,
+  plateCount,
   files,
   open,
   onToggle,
@@ -331,6 +338,7 @@ function ProductRow({
   thumb?: string
   cost: ModelCost | undefined
   partCount: number
+  plateCount: number
   files: ModelFile[]
   open: boolean
   onToggle: () => void
@@ -389,6 +397,7 @@ function ProductRow({
         </td>
         <td className="num">
           {p.print_minutes ? formatDuration(p.print_minutes) : <span className="muted">—</span>}
+          {plateCount > 1 && <span className="file-counts">{plateCount} plates</span>}
         </td>
         <td className="num">
           <ModelCogs cost={cost} onSetUp={() => !open && onToggle()} />
@@ -451,7 +460,6 @@ function EditProductRow({
 }) {
   const [name, setName] = useState(p.name)
   const [notes, setNotes] = useState(p.notes ?? '')
-  const [time, setTime] = useState(durationInput(p.print_minutes))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const formId = `product-${p.id}`
@@ -459,12 +467,10 @@ function EditProductRow({
   async function save(e: FormEvent) {
     e.preventDefault()
     if (!name.trim()) return setError('Give the model a name.')
-    const minutes = parseDuration(time)
-    if (minutes !== null && !(minutes > 0)) return setError('Print time looks off; try e.g. 1h25m, 1:25 or 85.')
     setBusy(true)
     setError(null)
     try {
-      await updateProduct(p.id, { name: name.trim(), notes: notes.trim() || null, print_minutes: minutes })
+      await updateProduct(p.id, { name: name.trim(), notes: notes.trim() || null })
       await onSaved()
     } catch (err) {
       setError((err as Error).message)
@@ -509,19 +515,10 @@ function EditProductRow({
         <td className="num muted small">
           {fmt(p.grams_per_unit)} g
           <button type="button" className="link small" onClick={onOpenFilaments}>
-            Edit grams &amp; filaments
+            Edit plates, grams &amp; filaments
           </button>
         </td>
-        <td className="num">
-          <input
-            form={formId}
-            aria-label="Print time"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            placeholder="1h25m"
-            className="num-input price-input"
-          />
-        </td>
+        <td className="num muted small">{p.print_minutes ? formatDuration(p.print_minutes) : '—'}</td>
         <td />
         <td className="actions">
           <div className="row-buttons">

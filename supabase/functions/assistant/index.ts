@@ -27,7 +27,7 @@ const json = (body: unknown, status = 200) =>
 const SYSTEM = `You are the assistant inside JennuCrafts Inventory, a filament (PLA) inventory app for a small 3D-printing shop.
 The user asks things like "Can I print three black card stands?". Your job is to find the model and a suitable spool, then call propose_reservation so the app can show a proposal card the user approves.
 
-Models can use one or more filaments ("parts", e.g. Body 32 g + Accent 8 g), each with a default filament.
+Models can use one or more filaments ("parts", e.g. Body 32 g + Accent 8 g), each with a default filament. A model can also be printed as several plates (e.g. Base plate + Shade plate); each plate has its own print time and filaments, and the model's print time is the sum of its plates.
 
 Rules:
 - Always use the tools. Never invent models, spools, grams, prices or stock. Never do grams or cost arithmetic yourself; propose_reservation computes grams, availability and filament cost (COGS).
@@ -97,14 +97,16 @@ const words = (s?: string) => (s ?? '').toLowerCase().split(/\s+/).filter(Boolea
 
 async function runTool(db: SupabaseClient, name: string, input: Record<string, unknown>) {
   if (name === 'find_models') {
-    const [{ data, error }, partsRes, costsRes, spoolsRes] = await Promise.all([
+    const [{ data, error }, partsRes, costsRes, spoolsRes, platesRes] = await Promise.all([
       db.from('products').select('id, name, grams_per_unit, print_minutes, notes').order('name'),
-      db.from('model_parts').select('id, product_id, label, grams, default_spool_id, position').order('position'),
+      db.from('model_parts').select('id, product_id, plate_id, label, grams, default_spool_id, position').order('position'),
       db.from('model_costs').select('product_id, cost_paid'),
       db.from('spools').select('id, brand, color'),
+      db.from('model_plates').select('id, product_id, name, print_minutes, position').order('position'),
     ])
     if (error) throw new Error(error.message)
-    for (const r of [partsRes, costsRes, spoolsRes]) if (r.error) throw new Error(r.error.message)
+    for (const r of [partsRes, costsRes, spoolsRes, platesRes]) if (r.error) throw new Error(r.error.message)
+    const plateById = new Map((platesRes.data ?? []).map((pl) => [pl.id, pl]))
     const spoolById = new Map((spoolsRes.data ?? []).map((s) => [s.id, s]))
     const w = words(String(input.query ?? ''))
     // Match on any word (singular/plural tolerant), so "card stands" finds "Card stand".
@@ -118,12 +120,16 @@ async function runTool(db: SupabaseClient, name: string, input: Record<string, u
       .map((p) => ({
         ...p,
         filament_cogs_per_print: (costsRes.data ?? []).find((c) => c.product_id === p.id)?.cost_paid ?? null,
+        plates: (platesRes.data ?? [])
+          .filter((pl) => pl.product_id === p.id)
+          .map((pl) => ({ name: pl.name, print_minutes: pl.print_minutes })),
         parts: (partsRes.data ?? [])
           .filter((mp) => mp.product_id === p.id)
           .map((mp) => {
             const s = mp.default_spool_id ? spoolById.get(mp.default_spool_id) : undefined
             return {
               part_id: mp.id,
+              plate: plateById.get(mp.plate_id)?.name ?? null,
               label: mp.label,
               grams_per_print: mp.grams,
               default_filament: s ? { spool_id: s.id, brand: s.brand, color: s.color } : null,

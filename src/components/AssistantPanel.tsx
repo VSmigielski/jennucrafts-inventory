@@ -170,6 +170,7 @@ function ProposalCard({
 }) {
   if (state === 'dismissed') return <p className="muted small">Proposal dismissed.</p>
   const multi = p.parts.length > 1
+  const multiPlate = p.plates.length > 1
   return (
     <div className={`proposal ${p.fits ? '' : 'short'} ${state === 'approved' ? 'done' : ''}`}>
       <div className="proposal-head">
@@ -187,6 +188,7 @@ function ProposalCard({
           <p className="proposal-math">
             {multi && (
               <span className="calc-label">
+                {multiPlate && x.plate ? `${x.plate} · ` : ''}
                 {x.label} → {x.brand} {x.color}:{' '}
               </span>
             )}
@@ -208,6 +210,12 @@ function ProposalCard({
           Print time <strong>{formatDuration(p.print_minutes_total)}</strong>
           {p.quantity > 1 && p.print_minutes_per_unit !== null && (
             <span className="muted"> · {formatDuration(p.print_minutes_per_unit)} each</span>
+          )}
+          {multiPlate && (
+            <span className="muted">
+              {' '}
+              ({p.plates.map((pl) => `${pl.name} ${pl.print_minutes ? formatDuration(pl.print_minutes) : '?'}`).join(' + ')})
+            </span>
           )}
         </p>
       )}

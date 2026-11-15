@@ -4,6 +4,7 @@ import {
   reserveFilament,
   reserveModel,
   type ModelPart,
+  type ModelPlate,
   type Product,
   type SpoolStock,
 } from '../lib/inventory'
@@ -14,13 +15,14 @@ type Props = {
   spools: SpoolStock[]
   products: Product[]
   parts: ModelPart[]
+  plates: ModelPlate[]
   onReserved: () => Promise<void>
   onAddModel: () => void
 }
 
 const CUSTOM = 'custom'
 
-export function ReserveForm({ spools, products, parts, onReserved, onAddModel }: Props) {
+export function ReserveForm({ spools, products, parts, plates, onReserved, onAddModel }: Props) {
   const [spoolId, setSpoolId] = useState('')
   const [modelId, setModelId] = useState('')
   const [quantity, setQuantity] = useState('1')
@@ -39,7 +41,16 @@ export function ReserveForm({ spools, products, parts, onReserved, onAddModel }:
   const chosenId =
     modelId === CUSTOM || products.some((p) => p.id === modelId) ? modelId : (products[0]?.id ?? CUSTOM)
   const model = products.find((p) => p.id === chosenId)
-  const modelParts = model ? parts.filter((p) => p.product_id === model.id) : []
+  const modelPlates = model ? plates.filter((p) => p.product_id === model.id) : []
+  const multiPlate = modelPlates.length > 1
+  const plateName = (id: string) => modelPlates.find((p) => p.id === id)?.name ?? ''
+  // Parts in plate order, so the form reads plate by plate.
+  const plateOrder = new Map(modelPlates.map((p, i) => [p.id, i]))
+  const modelParts = model
+    ? parts
+        .filter((p) => p.product_id === model.id)
+        .sort((a, b) => (plateOrder.get(a.plate_id) ?? 0) - (plateOrder.get(b.plate_id) ?? 0))
+    : []
   const byId = new Map(spools.map((s) => [s.id, s]))
 
   const qty = Number(quantity)
@@ -159,7 +170,9 @@ export function ReserveForm({ spools, products, parts, onReserved, onAddModel }:
 
           {plan.map((x) => (
             <label key={x.part.id}>
-              {plan.length > 1 ? `${x.part.label} filament (${fmt(x.part.grams)} g each)` : 'Filament'}
+              {plan.length > 1
+                ? `${multiPlate ? `${plateName(x.part.plate_id)} · ` : ''}${x.part.label} (${fmt(x.part.grams)} g each)`
+                : 'Filament'}
               <SpoolSelect
                 spools={spools}
                 value={x.spoolId}
@@ -175,7 +188,12 @@ export function ReserveForm({ spools, products, parts, onReserved, onAddModel }:
                 const after = x.spool ? x.spool.available_grams - (perSpool.get(x.spoolId) ?? 0) : NaN
                 return (
                   <p key={x.part.id} className={`calc ${after < 0 ? 'short' : ''}`}>
-                    {plan.length > 1 && <span className="calc-label">{x.part.label}: </span>}
+                    {plan.length > 1 && (
+                      <span className="calc-label">
+                        {multiPlate ? `${plateName(x.part.plate_id)} · ` : ''}
+                        {x.part.label}:{' '}
+                      </span>
+                    )}
                     {qty} × {fmt(x.part.grams)} g = <strong>{fmt(x.need)} g</strong>
                     {x.spool ? (
                       <>
@@ -193,7 +211,13 @@ export function ReserveForm({ spools, products, parts, onReserved, onAddModel }:
               {model.print_minutes && (
                 <p className="calc total">
                   Print time <strong>{formatDuration(model.print_minutes * qty)}</strong>
-                  {qty > 1 && <span className="muted"> · {formatDuration(model.print_minutes)} each, one after another</span>}
+                  {(qty > 1 || multiPlate) && (
+                    <span className="muted">
+                      {' '}
+                      · {formatDuration(model.print_minutes)} each
+                      {multiPlate && ` (${modelPlates.length} plates)`}, one after another
+                    </span>
+                  )}
                 </p>
               )}
               {totalCost !== null && (

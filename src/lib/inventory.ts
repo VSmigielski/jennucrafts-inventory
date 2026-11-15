@@ -29,10 +29,21 @@ export type Reservation = {
   closed_at: string | null
 }
 
+/** A build plate of a model: name and slicer print time. */
+export type ModelPlate = {
+  id: string
+  product_id: string
+  name: string
+  print_minutes: number | null
+  position: number
+  created_at: string
+}
+
 /** One filament of a model: grams per print and the default filament. */
 export type ModelPart = {
   id: string
   product_id: string
+  plate_id: string
   label: string
   grams: number
   default_spool_id: string | null
@@ -231,8 +242,42 @@ export async function listModelCosts(): Promise<ModelCost[]> {
   }))
 }
 
+export async function listModelPlates(): Promise<ModelPlate[]> {
+  const { data, error } = await supabase.from('model_plates').select('*').order('position').order('created_at')
+  if (error) throw toFriendlyError(error)
+  return data ?? []
+}
+
+export async function addModelPlate(p: {
+  product_id: string
+  name: string
+  print_minutes: number | null
+  position: number
+}): Promise<void> {
+  const { error } = await supabase.from('model_plates').insert(p)
+  if (error) throw toFriendlyError(error)
+}
+
+export async function updateModelPlate(id: string, p: { name: string; print_minutes: number | null }): Promise<void> {
+  const { error } = await supabase.from('model_plates').update(p).eq('id', id)
+  if (error) throw toFriendlyError(error)
+}
+
+/** Removes a plate and the filaments on it. */
+export async function deleteModelPlate(id: string): Promise<void> {
+  const { error } = await supabase.from('model_plates').delete().eq('id', id)
+  if (error) throw toFriendlyError(error)
+}
+
+/** Sets the print time of a new (single-plate) model. */
+export async function setFirstPlateMinutes(productId: string, minutes: number): Promise<void> {
+  const { error } = await supabase.from('model_plates').update({ print_minutes: minutes }).eq('product_id', productId)
+  if (error) throw toFriendlyError(error)
+}
+
 export async function addModelPart(p: {
   product_id: string
+  plate_id: string
   label: string
   grams: number
   default_spool_id: string | null
@@ -358,6 +403,9 @@ function toFriendlyError(error: PostgrestError, name?: string): InventoryError {
   }
   if (error.code === '23505' && error.message.includes('products_unique_name')) {
     return new InventoryError(`You already have a model called “${name ?? 'that'}”.`, error.code)
+  }
+  if (error.hint === 'last_plate') {
+    return new InventoryError('A model needs at least one plate. Delete the model instead.', error.hint)
   }
   if (error.hint === 'last_part') {
     return new InventoryError('A model needs at least one filament. Delete the model instead.', error.hint)

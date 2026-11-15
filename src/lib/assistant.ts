@@ -6,6 +6,7 @@ import { reserveModel } from './inventory'
 export type ProposalPart = {
   part_id: string
   label: string
+  plate: string | null
   grams_per_unit: number
   grams_needed: number
   spool_id: string
@@ -30,6 +31,7 @@ export type Proposal = {
   grams_needed: number
   print_minutes_per_unit: number | null
   print_minutes_total: number | null
+  plates: { plate_id: string; name: string; print_minutes: number | null; print_minutes_total: number | null }[]
   parts: ProposalPart[]
   fits: boolean
   cost_paid: number | null
@@ -54,6 +56,11 @@ const toNumbers = (p: Proposal): Proposal => ({
   cost_paid: nOrNull(p.cost_paid),
   print_minutes_per_unit: nOrNull(p.print_minutes_per_unit),
   print_minutes_total: nOrNull(p.print_minutes_total),
+  plates: (p.plates ?? []).map((pl) => ({
+    ...pl,
+    print_minutes: nOrNull(pl.print_minutes),
+    print_minutes_total: nOrNull(pl.print_minutes_total),
+  })),
   parts: (p.parts ?? []).map((x) => ({
     ...x,
     grams_per_unit: n(x.grams_per_unit),

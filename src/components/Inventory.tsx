@@ -9,12 +9,14 @@ import { AssistantPanel } from './AssistantPanel'
 import {
   listModelCosts,
   listModelParts,
+  listModelPlates,
   listProducts,
   listRecentPrints,
   listReservations,
   listStock,
   type ModelCost,
   type ModelPart,
+  type ModelPlate,
   type PrintLog,
   type Product,
   type Reservation,
@@ -43,6 +45,7 @@ export function Inventory({ email, onSignOut }: Props) {
   const [products, setProducts] = useState<Product[]>([])
   const [prints, setPrints] = useState<PrintLog[]>([])
   const [parts, setParts] = useState<ModelPart[]>([])
+  const [plates, setPlates] = useState<ModelPlate[]>([])
   const [costs, setCosts] = useState<ModelCost[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -51,13 +54,14 @@ export function Inventory({ email, onSignOut }: Props) {
 
   const refresh = useCallback(async () => {
     try {
-      const [stock, active, models, recent, modelParts, modelCosts] = await Promise.all([
+      const [stock, active, models, recent, modelParts, modelCosts, modelPlates] = await Promise.all([
         listStock(),
         listReservations(),
         listProducts(),
         listRecentPrints(),
         listModelParts(),
         listModelCosts(),
+        listModelPlates(),
       ])
       setSpools(stock)
       setReservations(active)
@@ -65,6 +69,7 @@ export function Inventory({ email, onSignOut }: Props) {
       setPrints(recent)
       setParts(modelParts)
       setCosts(modelCosts)
+      setPlates(modelPlates)
       setLoadError(null)
     } catch (e) {
       setLoadError((e as Error).message)
@@ -187,6 +192,7 @@ export function Inventory({ email, onSignOut }: Props) {
               spools={spools}
               products={products}
               parts={parts}
+              plates={plates}
               onReserved={refresh}
               onAddModel={() => selectTab('models')}
             />
@@ -235,7 +241,14 @@ export function Inventory({ email, onSignOut }: Props) {
               The things you print, with the grams per print from Elegoo Slicer. Pick one when reserving and the grams
               are worked out for you.
             </p>
-            <ProductsPanel products={products} spools={spools} parts={parts} costs={costs} onChanged={refresh} />
+            <ProductsPanel
+              products={products}
+              spools={spools}
+              parts={parts}
+              plates={plates}
+              costs={costs}
+              onChanged={refresh}
+            />
           </section>
         </main>
       )}
