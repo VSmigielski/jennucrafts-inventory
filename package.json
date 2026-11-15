@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test:race": "node --env-file=.env.local scripts/race-test.mjs"
+    "test:race": "node --env-file=.env.local scripts/race-test.mjs",
+    "build:demo": "vite build --mode demo --base /demo/ --outDir dist/demo",
+    "dev:demo": "vite --mode demo",
+    "build:all": "npm run build && npm run build:demo"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

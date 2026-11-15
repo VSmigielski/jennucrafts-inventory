@@ -2,13 +2,19 @@
 # The two Supabase values below are public: the publishable key is meant to be
 # in the browser. Access is controlled by sign-in and the database rules.
 [build]
-  command = "npm run build"
+  command = "npm run build:all"
   publish = "dist"
 
 [build.environment]
   NODE_VERSION = "22"
   VITE_SUPABASE_URL = "https://ohncvfhpcmoppwdmjxjw.supabase.co"
   VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_n_5SMB5JcsbHXbhwJpAdgA_J7Wjod90"
+
+# Public demo (sample data in the browser, no database): /demo
+[[redirects]]
+  from = "/demo/*"
+  to = "/demo/index.html"
+  status = 200
 
 # Single-page app: send any unknown path back to index.html.
 [[redirects]]

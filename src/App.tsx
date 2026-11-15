@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase, supabaseConfigured } from './lib/supabase'
+import { isDemo, supabase, supabaseConfigured } from './lib/supabase'
 import { SignIn } from './components/SignIn'
 import { Inventory } from './components/Inventory'
 
@@ -31,6 +31,9 @@ export default function App() {
     setAccess('checking')
     void supabase.auth.signOut()
   }
+
+  // Public demo: no sign-in, sample data in the browser.
+  if (isDemo) return <Inventory email="Demo" onSignOut={() => undefined} />
 
   if (!supabaseConfigured) {
     return (

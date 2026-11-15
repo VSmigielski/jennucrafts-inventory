@@ -323,3 +323,7 @@ label.check input { width: auto; }
 .plate-form .full { flex-basis: 100%; }
 button.add-filament { margin-top: 0.5rem; }
 .parts-head h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+/* Demo */
+.demo-banner { background: #fff7e0; border: 1px solid #ecd9a3; color: #5b4a17; border-radius: var(--radius); padding: 0.6rem 0.85rem; font-size: 0.875rem; margin-bottom: 1rem; }
+.demo-banner a { color: inherit; font-weight: 600; }

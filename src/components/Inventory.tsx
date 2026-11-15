@@ -23,6 +23,7 @@ import {
   type SpoolStock,
 } from '../lib/inventory'
 import { fmt } from '../lib/format'
+import { isDemo } from '../lib/supabase'
 
 type Props = { email: string; onSignOut: () => void }
 
@@ -120,12 +121,22 @@ export function Inventory({ email, onSignOut }: Props) {
 
   return (
     <div className="page">
-      <div className="account-bar">
-        <span className="muted small">{email}</span>
-        <button type="button" className="ghost" onClick={onSignOut}>
-          Sign out
-        </button>
-      </div>
+      {isDemo ? (
+        <div className="demo-banner" role="note">
+          <strong>Demo with sample data.</strong> Try anything: changes stay in your browser and reset on refresh. The
+          assistant is simulated here; the real app uses Claude with read-only tools.{' '}
+          <a href="https://github.com/VSmigielski/jennucrafts-inventory" target="_blank" rel="noreferrer">
+            Source on GitHub
+          </a>
+        </div>
+      ) : (
+        <div className="account-bar">
+          <span className="muted small">{email}</span>
+          <button type="button" className="ghost" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
+      )}
 
       <header className="masthead">
         <img src="/logo.svg" alt="JennuCrafts" className="logo" />

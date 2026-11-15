@@ -1,24 +1,53 @@
-# JennuCrafts Inventory — v1
+# JennuCrafts Inventory
 
-A single-page React + TypeScript app on Supabase for tracking PLA spools and reserving filament for print jobs.
+**Filament inventory, print reservations and cost of goods for a small 3D-printing shop — with an AI assistant that
+turns “Can I print three black card stands?” into a reservation you approve.**
 
-- **Add a spool:** brand, color, grams. Each brand + color is one total: adding Elegoo Black again adds the grams to the existing Elegoo Black row (spools of the same brand and color are interchangeable).
-- **Edit and search spools:** search by brand or color; *Edit* on a row changes its brand, color or remaining grams (never below what's reserved, never into a duplicate brand + color).
-- **Prices:** each spool row has a regular and a paid price per kg; restocking averages them by weight, and every
-  purchase is logged (`stock_purchases`). The Spools tab shows the discount and the stock value.
-- **COGS:** a model can use several filaments (parts with grams + a default filament). Filament cost per print is
-  Σ grams × paid price / 1000 (`model_costs`). Reserving a model reserves every part in one transaction
-  (`reserve_model`, spools locked in a fixed order so concurrent orders can't deadlock) and stores the cost on each
-  reservation. Parts can be switched to another filament per order.
-- **Print time:** each model can store the slicer's print-time estimate (type `1h25m`, `1:25` or `85`); the reserve
-  form, cost-by-color table and assistant show the total for an order (items printed one after another).
-- **Plates:** a model can be printed as several plates (e.g. Base + Shade), each with its own print time and
-  filaments. Grams, COGS and print time add up over the plates; reserving takes everything at once.
-- **Models:** the things you print, with grams per print from Elegoo Slicer. Reserving by model + quantity lets the server work out the grams. Each model can hold a photo (shown as a thumbnail) and its 3MF / STL files, stored in a private Supabase Storage bucket (`model-files`, 50 MB per file).
-- **After printing:** *Printed* records the actual grams used, deducts them and closes the reservation; *Failed* deducts the grams but keeps the reservation open for a reprint; *Cancel* frees the grams. Every attempt is kept in a print log.
-- **Assistant:** ask in plain English ("Can I print three black card stands?"). It looks up the model and spools, shows a proposal card with the numbers, and reserves only when you click **Approve**.
-- **Reserve grams for a print job:** pick a spool, enter grams and a job name.
-- **See stock per spool:** remaining, reserved, and available (remaining − reserved).
+**[Try the live demo →](https://jennucrafts-inventory.netlify.app/demo/)** (sample data, nothing to install; resets on refresh)
+
+![The assistant proposing a reservation for 3 card stands, with per-filament grams, availability, print time and cost](docs/assistant.png)
+
+## What it does
+
+- **Stock per filament** — one row per brand + color with remaining, reserved and available grams, a regular and a
+  paid price per kg (restocking averages prices by weight) and the value of the stock on hand.
+- **Models with plates** — each model is one or more build plates; each plate has a print time from the slicer and the
+  filaments it uses (grams + default color). Grams, print time and **filament cost (COGS)** add up automatically, and
+  *Cost by color* lists the COGS for every color in stock — handy for Etsy color variations.
+- **Reservations that can't overbook** — reserve a model × quantity (swapping colors per order if needed); every
+  filament of every plate is reserved in one database transaction. After printing, record the actual grams
+  (*Printed* or *Failed*, kept in a print log).
+- **Assistant** — plain-English requests become a proposal card with the numbers from the database. Nothing is
+  reserved until you click **Approve**.
+- **Model files** — a photo plus 3MF/STL files per model in private storage.
+- **Private by default** — email sign-in; only allow-listed accounts can read or change anything.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React + TypeScript (Vite)<br/>Netlify"] -->|"supabase-js (user JWT)"| PG[("Postgres<br/>row-level security")]
+  UI -->|"Ask"| EF["Edge Function: assistant"]
+  EF -->|"Claude tool use"| C["Claude API"]
+  EF -->|"read-only tools, as the user"| PG
+  UI -->|"Approve → reserve_model()"| PG
+  UI -->|"photos, 3MF, STL"| ST[("Storage<br/>private bucket")]
+```
+
+## Key decisions
+
+1. **The database enforces the rules, not the browser.** Stock checks and reservations are Postgres functions that
+   run in one transaction and lock the spool rows (in a fixed order, so concurrent multi-filament orders can't
+   deadlock). Ten simultaneous requests for the last grams → exactly the ones that fit succeed.
+2. **The AI proposes, a person approves.** The assistant only has read-only tools; quantities, grams, availability and
+   costs are computed by `propose_model` in SQL, never by the language model. **Approve** calls the same
+   `reserve_model` function as the form, so the stock is re-checked under a lock.
+3. **One source of truth, enforced by row-level security.** The browser can't write reservations or stock directly;
+   every change goes through a function that checks the caller is on the allow-list. The assistant runs as the
+   signed-in user, so the same rules apply to it. Every assistant request is logged (`assistant_runs`).
+
+**Stack:** React 19, TypeScript, Vite · Supabase (Postgres, Auth, Storage, Edge Functions/Deno) · Claude API
+(tool use) · Netlify (deploys from GitHub).
 
 ## How overbooking is prevented
 
@@ -34,38 +63,16 @@ A second request for the same spool waits at step 1 until the first commits, the
 The app's key can't insert into `reservations` or `spools` directly, so `reserve_filament`, `add_spool_stock` and `update_spool` are the only ways in.
 A trigger also stops anyone lowering a spool's remaining grams below what is already reserved.
 
-Files:
-
-| Path | What it is |
-| --- | --- |
-| `supabase/migrations/20261111000000_spools_and_reservations.sql` | Tables, `spool_stock` view, `reserve_filament` function, RLS and grants |
-| `supabase/migrations/20261111190000_one_stock_row_per_brand_color.sql` | One row per brand + color; `add_spool_stock` adds grams to the existing total |
-| `supabase/migrations/20261111200000_edit_spool.sql` | `update_spool`: edit brand, color and remaining grams |
-| `supabase/migrations/20261111210000_owner_only_access.sql` | Sign-in required; only accounts in `private.app_users` can read or change stock |
-| `supabase/migrations/20261111220000_record_prints.sql` | `record_print` (printed / failed) and `cancel_reservation`, `print_logs` table |
-| `supabase/migrations/20261111230000_products.sql` | Models (`products`) with grams per print; `reserve_product` |
-| `supabase/migrations/20261111240000_model_files.sql` | Private `model-files` bucket, `model_files` table, storage access rules |
-| `supabase/migrations/20261112000000_assistant.sql` | Read-only `propose_reservation`, `assistant_runs` log |
-| `supabase/migrations/20261115000000_spool_prices.sql` | Regular / paid price per kg, weighted average on restock, `stock_purchases` |
-| `supabase/migrations/20261115010000_model_parts_cogs.sql` | Model filament parts, `model_costs`, `propose_model`, `reserve_model`, `create_model` |
-| `supabase/migrations/20261115020000_print_time.sql` | Print time per model (slicer estimate); `propose_model` returns per-item and total time |
-| `supabase/migrations/20261115030000_model_plates.sql` | Plates per model (name + print time); filament parts belong to a plate; model time = sum of plates |
-| `supabase/functions/assistant/index.ts` | Edge Function: Claude with read-only tools |
-| `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
-| `src/lib/inventory.ts` | Data access: list stock, add spool, call `reserve_filament`, turn errors into readable messages |
-| `src/components/*` | Add-spool form, reserve form, spool table, active reservations |
-| `scripts/race-test.mjs` | Fires 5 parallel 300 g reservations at a 1000 g spool; expects 3 to succeed |
-
 ## Run it locally
 
-You need **Node.js 20+**. The commands below are for PowerShell on Windows; they work the same in any terminal.
+You need **Node.js 20+**. Commands are shown for PowerShell; they work the same in any terminal.
 
 ```powershell
-cd "D:\JennuCrafts Inventory"
 npm install
+npm run dev:demo   # the demo, no database needed → http://localhost:5173
 ```
 
-Then pick **one** database option. (The hosted project is already set up; this is for a fresh copy.)
+For the real app you need a Supabase project:
 
 ### Option A — a hosted Supabase project (simplest)
 
@@ -116,16 +123,6 @@ Expected output ends with `PASS: no overbooking.` It leaves a spool labelled *Ra
 
 ## The assistant
 
-```
-Browser ──"Can I print three black card stands?"──▶ Edge Function `assistant` (runs as the signed-in user)
-                                                     │  Claude (tool use), read-only tools:
-                                                     │   find_models · find_spools · propose_reservation
-                                                     ▼
-                                    proposal card (numbers from Postgres) ──Approve──▶ reserve_product
-                                                                                      (same transaction + row lock
-                                                                                       as the Reserve button)
-```
-
 - **The model never writes and never does arithmetic.** Its tools are read-only; `propose_model` computes
   quantity × grams per part, whether it fits and the filament cost. Nothing changes until a person clicks **Approve**.
 - **One source of truth.** Approve calls `reserve_model`, the same transactional function as the form, so stock is
@@ -157,14 +154,32 @@ The race test signs in too:
 $env:JC_EMAIL="you@example.com"; $env:JC_PASSWORD="your-password"; npm run test:race
 ```
 
+## Project layout
+
+| Path | What it is |
+| --- | --- |
+| `supabase/migrations/20261111000000_spools_and_reservations.sql` | Tables, `spool_stock` view, `reserve_filament` function, RLS and grants |
+| `supabase/migrations/20261111190000_one_stock_row_per_brand_color.sql` | One row per brand + color; `add_spool_stock` adds grams to the existing total |
+| `supabase/migrations/20261111200000_edit_spool.sql` | `update_spool`: edit brand, color and remaining grams |
+| `supabase/migrations/20261111210000_owner_only_access.sql` | Sign-in required; only accounts in `private.app_users` can read or change stock |
+| `supabase/migrations/20261111220000_record_prints.sql` | `record_print` (printed / failed) and `cancel_reservation`, `print_logs` table |
+| `supabase/migrations/20261111230000_products.sql` | Models (`products`) with grams per print; `reserve_product` |
+| `supabase/migrations/20261111240000_model_files.sql` | Private `model-files` bucket, `model_files` table, storage access rules |
+| `supabase/migrations/20261112000000_assistant.sql` | Read-only `propose_reservation`, `assistant_runs` log |
+| `supabase/migrations/20261115000000_spool_prices.sql` | Regular / paid price per kg, weighted average on restock, `stock_purchases` |
+| `supabase/migrations/20261115010000_model_parts_cogs.sql` | Model filament parts, `model_costs`, `propose_model`, `reserve_model`, `create_model` |
+| `supabase/migrations/20261115020000_print_time.sql` | Print time per model (slicer estimate); `propose_model` returns per-item and total time |
+| `supabase/migrations/20261115030000_model_plates.sql` | Plates per model (name + print time); filament parts belong to a plate; model time = sum of plates |
+| `supabase/functions/assistant/index.ts` | Edge Function: Claude with read-only tools |
+| `netlify.toml` | Netlify build settings (public Supabase URL + publishable key) |
+| `src/lib/inventory.ts` | Data access: stock, models, plates, reservations; turns database errors into readable messages |
+| `src/lib/demo/` | In-browser stand-in for the backend used by the public demo (sample data, same rules) |
+| `src/components/*` | Tabs: Reservations (assistant, reserve form, active reservations, print log), Spools, Models (plates, filaments, files, cost by color) |
+| `scripts/race-test.mjs` | Fires 5 parallel 300 g reservations at a 1000 g spool; expects 3 to succeed |
+
 ## Deployment
 
-Hosted on Netlify (project **jennucrafts-inventory**), building from this GitHub repo:
-every push to `main` rebuilds and publishes the site. Build settings live in `netlify.toml`.
-
-## Next steps (not in v1)
-
-- Mark a reservation as printed (consumed, deducting grams) or cancelled (released).
-- Log actual usage, including failed prints.
-- Products with saved Elegoo Slicer estimates, quotes, and draft orders.
-- The assistant that turns "Can I print three black card stands?" into these database calls.
+Netlify (project **jennucrafts-inventory**) builds from this repo on every push to `main`
+(`npm run build:all`): the app at `/` and the public demo at `/demo/` (`VITE_DEMO=true`, see `.env.demo`). The
+demo runs entirely in the browser on sample data (`src/lib/demo/`), with a simulated assistant, and never contacts
+the real database.
