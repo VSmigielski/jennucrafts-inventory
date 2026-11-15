@@ -67,7 +67,7 @@ export const PARTS = [
   { id: 'demo-mp-lamp-base', product_id: 'demo-p-lamp', plate_id: 'demo-pl-lamp1', label: 'Base', grams: 80, default_spool_id: S(1), position: 0, created_at: ago(260) },
   { id: 'demo-mp-lamp-shade', product_id: 'demo-p-lamp', plate_id: 'demo-pl-lamp2', label: 'Shade', grams: 120, default_spool_id: S(12), position: 1, created_at: ago(259) },
   { id: 'demo-mp-key', product_id: 'demo-p-key', plate_id: 'demo-pl-key', label: 'Main', grams: 4.2, default_spool_id: S(3), position: 0, created_at: ago(240) },
-  { id: 'demo-mp-holder', product_id: 'demo-p-holder', plate_id: 'demo-pl-holder', label: 'Main', grams: 41, default_spool_id: null, position: 0, created_at: ago(220) },
+  { id: 'demo-mp-holder', product_id: 'demo-p-holder', plate_id: 'demo-pl-holder', label: 'Main', grams: 41, default_spool_id: S(4), position: 0, created_at: ago(220) },
 ]
 
 export const RESERVATIONS = [
